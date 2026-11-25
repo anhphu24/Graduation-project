@@ -3,13 +3,11 @@ from ipaddress import ip_address
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
-
-from reservations.models import Order
 
 from .models import PasswordResetThrottle, Profile
 
@@ -17,7 +15,7 @@ from .models import PasswordResetThrottle, Profile
 User = get_user_model()
 
 
-def password_reset_client_ip(request):
+def trusted_client_ip(request):
     remote_address = request.META.get('REMOTE_ADDR', '').strip()
     candidate = remote_address
     if remote_address in settings.PASSWORD_RESET_TRUSTED_PROXY_IPS:
@@ -29,6 +27,12 @@ def password_reset_client_ip(request):
         return str(ip_address(candidate))
     except ValueError:
         return 'unknown'
+
+
+def password_reset_client_ip(request):
+    """Backward-compatible name used by the password-reset flow."""
+
+    return trusted_client_ip(request)
 
 
 def _password_reset_throttle_key(kind, identifier):
@@ -48,7 +52,12 @@ def consume_password_reset_attempt(*, kind, identifier, limit, window_seconds, a
         return False
 
     window_start = at - timedelta(seconds=window_seconds)
-    cutoff = at - timedelta(seconds=window_seconds * 2)
+    configured_windows = (
+        window_seconds,
+        settings.PASSWORD_RESET_RATE_LIMIT_WINDOW,
+        settings.LOGIN_RATE_LIMIT_WINDOW,
+    )
+    cutoff = at - timedelta(seconds=max(configured_windows) * 2)
     PasswordResetThrottle.objects.filter(updated_at__lt=cutoff).delete()
     key_hash = _password_reset_throttle_key(kind, identifier)
 
@@ -105,6 +114,27 @@ def consume_password_reset_attempt(*, kind, identifier, limit, window_seconds, a
     )
 
 
+def consume_login_attempt(*, kind, identifier, limit, window_seconds, at=None):
+    """Reserve one atomic login allowance without storing raw identifiers."""
+
+    return consume_password_reset_attempt(
+        kind=f'login-{kind}',
+        identifier=identifier,
+        limit=limit,
+        window_seconds=window_seconds,
+        at=at,
+    )
+
+
+def refund_login_attempt(*, kind, identifier):
+    """Refund only this successful request's reserved allowance."""
+
+    PasswordResetThrottle.objects.filter(
+        key_hash=_password_reset_throttle_key(f'login-{kind}', identifier),
+        attempt_count__gt=0,
+    ).update(attempt_count=F('attempt_count') - 1)
+
+
 @transaction.atomic
 def update_customer_profile(*, user, family, given, family_kana, given_kana, email):
     locked_user = User.objects.select_for_update().get(pk=user.pk)
@@ -133,15 +163,6 @@ def deactivate_customer_account(*, user):
     profile = Profile.objects.select_for_update().get(user=locked_user)
     if profile.role != 'customer':
         raise PermissionDenied('カスタマーアカウントではありません。')
-
-    has_active_order = Order.objects.select_for_update().filter(
-        customer=locked_user,
-        status=Order.Status.RESERVED,
-    ).exists()
-    if has_active_order:
-        raise ValidationError(
-            '受取前の予約があるため退会できません。予約履歴から予約をご確認ください。'
-        )
 
     locked_user.is_active = False
     locked_user.save(update_fields=['is_active'])

@@ -1,0 +1,176 @@
+"""Food Rescue isolated local PostgreSQL development settings."""
+from copy import deepcopy
+
+from django.core.exceptions import ImproperlyConfigured
+import os
+from pathlib import Path
+
+from django.utils.log import DEFAULT_LOGGING
+
+
+def env_bool(name, default=False):
+    """Read a boolean environment variable using explicit truthy values."""
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {'1', 'true', 'yes', 'on'}
+
+
+def env_list(name, default=''):
+    """Read a comma-separated environment variable and discard empty items."""
+    return [item.strip() for item in os.environ.get(name, default).split(',') if item.strip()]
+
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'dev-only-change-me-before-production')
+DEBUG = env_bool('DJANGO_DEBUG', True)
+ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', '127.0.0.1,localhost')
+
+LOGGING = deepcopy(DEFAULT_LOGGING)
+LOGGING['filters']['password_reset_redaction'] = {
+    '()': 'accounts.logging.PasswordResetLogFilter',
+}
+for handler in LOGGING['handlers'].values():
+    handler.setdefault('filters', []).append('password_reset_redaction')
+
+INSTALLED_APPS = [
+    'django.contrib.admin',
+    'django.contrib.auth',
+    'django.contrib.contenttypes',
+    'django.contrib.sessions',
+    'django.contrib.messages',
+    'django.contrib.staticfiles',
+    'accounts',
+    'stores',
+    'catalog',
+    'recipes',
+    'coupons',
+]
+
+MIDDLEWARE = [
+    'django.middleware.security.SecurityMiddleware',
+    'django.contrib.sessions.middleware.SessionMiddleware',
+    'django.middleware.common.CommonMiddleware',
+    'django.middleware.csrf.CsrfViewMiddleware',
+    'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'django.contrib.messages.middleware.MessageMiddleware',
+    'django.middleware.clickjacking.XFrameOptionsMiddleware',
+]
+
+ROOT_URLCONF = 'config.urls_greenfield'
+TEMPLATES = [
+    {
+        'BACKEND': 'django.template.backends.django.DjangoTemplates',
+        'DIRS': [],
+        'APP_DIRS': True,
+        'OPTIONS': {
+            'context_processors': [
+                'django.template.context_processors.debug',
+                'django.template.context_processors.request',
+                'django.contrib.auth.context_processors.auth',
+                'django.contrib.messages.context_processors.messages',
+            ],
+        },
+    },
+]
+WSGI_APPLICATION = 'config.wsgi.application'
+
+# Only the isolated local PostgreSQL development and test databases are valid.
+# Production needs its own reviewed configuration and deployment plan.
+target = os.environ.get('FOOD_RESCUE_DB_TARGET')
+name = os.environ.get('FOOD_RESCUE_PG_NAME')
+host = os.environ.get('FOOD_RESCUE_PG_HOST', 'localhost')
+port = os.environ.get('FOOD_RESCUE_PG_PORT', '5432')
+if (target != 'phase2_dev' or name != 'food_rescue_phase2_dev'
+        or host not in {'127.0.0.1', 'localhost'} or port != '5432'):
+    raise ImproperlyConfigured(
+        'Set FOOD_RESCUE_DB_TARGET=phase2_dev and use the exact isolated '
+        'local PostgreSQL database food_rescue_phase2_dev.'
+    )
+DATABASES = {'default': {
+    'ENGINE': 'django.db.backends.postgresql',
+    'NAME': name,
+    'USER': os.environ.get('FOOD_RESCUE_PG_USER', 'food_rescue_dev'),
+    'PASSWORD': os.environ.get('FOOD_RESCUE_PG_PASSWORD', ''),
+    'HOST': host,
+    'PORT': port,
+    'CONN_MAX_AGE': 0,
+    'TEST': {'NAME': 'test_food_rescue_phase2_dev'},
+}}
+
+AUTH_PASSWORD_VALIDATORS = [
+    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
+]
+
+LANGUAGE_CODE = 'ja'
+TIME_ZONE = 'Asia/Tokyo'
+CURRENCY = os.environ.get('CURRENCY', 'JPY')
+USE_I18N = True
+USE_TZ = True
+STATIC_URL = '/static/'
+STATICFILES_DIRS = []
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.ManifestStaticFilesStorage',
+    },
+}
+MEDIA_URL = 'media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Password reset email defaults to the console in local debug mode. The
+# non-debug Resend backend is retained for a separately reviewed deployment.
+EMAIL_BACKEND = os.environ.get(
+    'DJANGO_EMAIL_BACKEND',
+    (
+        'django.core.mail.backends.console.EmailBackend'
+        if DEBUG
+        else 'anymail.backends.resend.EmailBackend'
+    ),
+)
+ANYMAIL = {
+    'RESEND_API_KEY': os.environ.get('RESEND_API_KEY', ''),
+    'REQUESTS_TIMEOUT': (5, 15),
+}
+DEFAULT_FROM_EMAIL = os.environ.get(
+    'DEFAULT_FROM_EMAIL',
+    'Food Rescue <noreply@notify.phule.dev>',
+)
+PASSWORD_RESET_TIMEOUT = 1800
+PASSWORD_RESET_DOMAIN = os.environ.get(
+    'PASSWORD_RESET_DOMAIN',
+    'localhost:8000' if DEBUG else 'foodrescue.duckdns.org',
+)
+PASSWORD_RESET_USE_HTTPS = env_bool('PASSWORD_RESET_USE_HTTPS', not DEBUG)
+PASSWORD_RESET_RATE_LIMIT_WINDOW = int(
+    os.environ.get('PASSWORD_RESET_RATE_LIMIT_WINDOW', '900')
+)
+PASSWORD_RESET_IP_LIMIT = int(os.environ.get('PASSWORD_RESET_IP_LIMIT', '10'))
+PASSWORD_RESET_EMAIL_LIMIT = int(os.environ.get('PASSWORD_RESET_EMAIL_LIMIT', '3'))
+PASSWORD_RESET_TRUSTED_PROXY_IPS = env_list(
+    'PASSWORD_RESET_TRUSTED_PROXY_IPS',
+    '127.0.0.1,::1',
+)
+LOGIN_RATE_LIMIT_WINDOW = int(os.environ.get('LOGIN_RATE_LIMIT_WINDOW', '900'))
+LOGIN_IP_LIMIT = int(os.environ.get('LOGIN_IP_LIMIT', '20'))
+LOGIN_ACCOUNT_LIMIT = int(os.environ.get('LOGIN_ACCOUNT_LIMIT', '5'))
+
+# Security settings remain opt-in for local development. A future production
+# deployment must validate them separately before use.
+CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
+SECURE_SSL_REDIRECT = env_bool('DJANGO_SECURE_SSL_REDIRECT', False)
+SESSION_COOKIE_SECURE = env_bool('DJANGO_SESSION_COOKIE_SECURE', False)
+CSRF_COOKIE_SECURE = env_bool('DJANGO_CSRF_COOKIE_SECURE', False)
+SECURE_HSTS_SECONDS = int(os.environ.get('DJANGO_SECURE_HSTS_SECONDS', '0'))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool('DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS', False)
+SECURE_HSTS_PRELOAD = env_bool('DJANGO_SECURE_HSTS_PRELOAD', False)
+
+if env_bool('DJANGO_SECURE_PROXY_SSL_HEADER', False):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')

@@ -7,7 +7,7 @@ PASSWORD_RESET_PATH_PATTERN = re.compile(
     r'(?P<uid>[^/?#\s]+)'
     r'/'
     r'(?P<token>(?!set-password(?:/|$))[^/?#\s]+)'
-    r'(?P<suffix>/)'
+    r'(?P<suffix>/|(?=[?#\s]|$))'
 )
 PASSWORD_RESET_REDACTED_PATH = (
     r'\g<prefix><uid-redacted>/<token-redacted>\g<suffix>'
@@ -46,7 +46,7 @@ def _redact_meta_value(value):
 
 
 class _RedactedRequestProxy:
-    """Expose redacted request URLs when the original request is read-only."""
+    """Expose redacted request URLs without mutating the live request."""
 
     def __init__(self, request):
         self._request = request
@@ -83,31 +83,25 @@ def _redact_exception(record):
         return
 
     try:
-        error.args = redacted_args
+        redacted_error = type(error)(*redacted_args)
     except Exception:
-        try:
-            redacted_error = type(error)(*redacted_args)
-        except Exception:
-            error_text = ' '.join(str(item) for item in redacted_args)
-            redacted_error = RuntimeError(f'{type(error).__name__}: {error_text}')
-        record.exc_info = (type(redacted_error), redacted_error, record.exc_info[2])
+        error_text = ' '.join(str(item) for item in redacted_args)
+        redacted_error = RuntimeError(f'{type(error).__name__}: {error_text}')
+    record.exc_info = (type(redacted_error), redacted_error, record.exc_info[2])
     record.exc_text = None
 
 
 def _redact_request(request):
-    try:
-        for attribute in ('path', 'path_info'):
-            value = getattr(request, attribute, None)
-            if isinstance(value, str):
-                setattr(request, attribute, redact_password_reset_value(value))
-
-        meta = getattr(request, 'META', None)
-        if meta is not None:
-            for key, value in list(meta.items()):
-                meta[key] = _redact_meta_value(value)
+    path = getattr(request, 'path', '')
+    path_info = getattr(request, 'path_info', path)
+    meta = dict(getattr(request, 'META', {}))
+    if (
+        redact_password_reset_value(path) == path
+        and redact_password_reset_value(path_info) == path_info
+        and _redact_meta_value(meta) == meta
+    ):
         return request
-    except Exception:
-        return _RedactedRequestProxy(request)
+    return _RedactedRequestProxy(request)
 
 
 class PasswordResetLogFilter(logging.Filter):

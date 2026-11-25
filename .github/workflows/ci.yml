@@ -15,14 +15,32 @@ concurrency:
 
 jobs:
   django-tests:
-    name: Django tests
+    name: Greenfield PostgreSQL tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: food_rescue_phase2_dev
+          POSTGRES_USER: food_rescue_dev
+          POSTGRES_PASSWORD: ci-disposable-database-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U food_rescue_dev -d food_rescue_phase2_dev"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       DJANGO_SECRET_KEY: ci-only-secret-key-with-at-least-fifty-characters-123456789
       DJANGO_DEBUG: "0"
       DJANGO_ALLOWED_HOSTS: testserver,localhost,127.0.0.1
       DJANGO_EMAIL_BACKEND: django.core.mail.backends.locmem.EmailBackend
+      FOOD_RESCUE_DB_TARGET: phase2_dev
+      FOOD_RESCUE_PG_NAME: food_rescue_phase2_dev
+      FOOD_RESCUE_PG_USER: food_rescue_dev
+      FOOD_RESCUE_PG_PASSWORD: ci-disposable-database-only
     steps:
       - name: Check out the reviewed commit
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

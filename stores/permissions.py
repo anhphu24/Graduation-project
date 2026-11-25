@@ -5,7 +5,10 @@ from .models import Branch, Membership
 
 
 def memberships_for_user(user):
-    if not getattr(user, "is_authenticated", False):
+    if (
+        not getattr(user, "is_authenticated", False)
+        or not getattr(user, "is_active", False)
+    ):
         return Membership.objects.none()
     return Membership.objects.filter(user=user).select_related("chain", "branch")
 
@@ -20,7 +23,10 @@ def branches_for_user(user):
 
 
 def can_manage_branch(user, branch):
-    if not getattr(user, "is_authenticated", False):
+    if (
+        not getattr(user, "is_authenticated", False)
+        or not getattr(user, "is_active", False)
+    ):
         return False
     return Membership.objects.filter(user=user, chain=branch.chain).filter(
         Q(branch=branch) | Q(branch__isnull=True)
@@ -30,8 +36,3 @@ def can_manage_branch(user, branch):
 def ensure_can_manage_branch(user, branch):
     if not can_manage_branch(user, branch):
         raise PermissionDenied("この店舗を操作する権限がありません。")
-
-
-def ensure_market_staff(user):
-    if not memberships_for_user(user).exists():
-        raise PermissionDenied("店舗スタッフ権限がありません。")
