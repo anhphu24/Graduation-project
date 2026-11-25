@@ -1,23 +1,29 @@
 # Food Rescue architecture
 
-## Current development runtime
+## Current development boundary
+
+Food Rescue has two independent application repositories:
+
+| Application | Responsibility | Current connection |
+| --- | --- | --- |
+| [React frontend](https://github.com/anhphu24/food-rescue-frontend) | The 10 customer and 7 store management screens, Japanese UI, navigation, and browser-local demo state | No backend API calls yet |
+| [Django backend](https://github.com/anhphu24/Graduation-project) | Authentication, store Membership authorization, catalog, recipes, coupons, migrations, and Django Admin | Local PostgreSQL for Admin and backend tests |
+
+The frontend uses React, TypeScript, and Vite. Its mock data and interactions do not access Django or PostgreSQL. The backend exposes only `/admin/`; no REST endpoint or browser-to-database customer flow is implemented. See the frontend repository's `docs/SCREEN_MAPPING.md` for routes and screens, and [database documentation](../database/README.md) for the implemented schema.
 
 ```text
-Customer/store browser -> independent React frontend -> local mock state
-Django Admin/tests -> config.settings_greenfield -> accounts, stores,
-                      catalog, recipes, coupons -> local PostgreSQL
+Customer/store browser -> React frontend -> browser-local demo state
+Admin browser -> Django /admin/ -> accounts, stores, catalog, recipes, coupons -> PostgreSQL
 ```
 
-The [independent React frontend](https://github.com/anhphu24/food-rescue-frontend) is the canonical customer/store UI and retains all 17 Japanese screens. Its demo actions do not reach Django. Django currently exposes Admin at `/admin/`; Admin registers Profile, Chain, Branch and Membership. The new business services and migrations implement Product Discovery -> AI Recipe -> Recipe Set -> Coupon -> Cashier Redemption. Issuing a coupon does not create an order or hold stock.
+The confirmed product direction is product discovery, recipe-based ingredient sets, discount coupons, and cashier redemption. Current behavior is a provisional MVP baseline. Coupon issuance does not create an order or reserve inventory. Business decisions O-01–O-11 remain deferred in [Business Requirements](../BUSINESS_REQUIREMENTS.md); mock behavior is not an approved production rule.
 
-`manage.py`, `config/wsgi.py` and `config/asgi.py` now default to the self-contained `config.settings_greenfield`. That settings module accepts only the exact local development database and a fixed separate test database. `config.urls_greenfield` has only Admin. The old `config.settings` and `config.urls` were removed, and no legacy customer/store route is installed.
+## Backend configuration and deployment
 
-## Source and deployment boundary
+`manage.py`, `config/asgi.py`, and `config/wsgi.py` use `config.settings_greenfield`. Its URL configuration, `config.urls_greenfield`, contains Django Admin only. Development settings accept only the named loopback PostgreSQL database and a separate fixed test database. Standard Django scaffold files, migrations, authentication, and authorization remain part of the backend.
 
-The legacy `core`, `market`, `products`, `reservations`, customer/store Django templates and root static assets were removed after dependency checks. The root SQLite file was also removed after an identical checkpoint copy was verified. `accounts/services.py` no longer imports `reservations.Order`. Django Admin's own templates and static assets remain supplied by Django.
-
-The old deployment workflow and scripts assumed SQLite backup/rollback and `/health/`, so they were retired from the source tree. No production database, backup, server or deployment was changed. This repository currently has no production deployment path. PostgreSQL production settings, React/static serving and rollback need a separate design before any release.
+There is no approved production deployment path for this separated architecture. PostgreSQL production configuration, backup and rollback, static delivery, and frontend hosting require a separate review before release. Legacy SQLite checkpoint data remain outside both repositories and are not published.
 
 ## Phase 3 interface
 
-Reserve Django `/api/` for versioned JSON endpoints. Future React requests will need explicit auth/session and CSRF behavior, server-side Membership checks, and success/error/loading/empty states. No API or React-to-Django integration exists today. See [the dependency inventory](PHASE25_INVENTORY.md) and [database documents](../database/README.md).
+Design versioned JSON endpoints under `/api/` before implementing them. The contract must define authentication and CSRF behavior, server-side Membership checks, validation, loading/empty/error/success responses, and data freshness for coupon, inventory, pricing, and cashier verification. The frontend and backend must then be tested together; passing separate frontend and Django tests does not establish an end-to-end flow.

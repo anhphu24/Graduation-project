@@ -8,6 +8,8 @@ The current domain implementation is a provisional MVP baseline. The 11 open bus
 
 Django models, services, permissions, and management commands use PostgreSQL. Django Admin is the only HTTP interface currently configured at `/admin/`; REST API and Swagger/OpenAPI documentation are planned, not implemented. Authentication, store Membership authorization, data integrity, and coupon reuse protection remain backend responsibilities.
 
+Issuing a coupon does not create an order or reserve stock. Django Admin and backend tests use local PostgreSQL; the React demo runs independently with browser-local data.
+
 | Technology | Version or constraint |
 | --- | --- |
 | Python | 3.13.3 in the verified local environment |
@@ -33,7 +35,7 @@ requirements.txt       Python dependencies
 .env.example           Development environment variable examples
 ```
 
-Each of the five applications retains its standard Django scaffold files and migration history. The implemented schema is described in [database documentation](docs/database/README.md), with broader design notes in [architecture documentation](docs/architecture/README.md).
+Each of the five applications retains its standard Django scaffold files and migration history. The implemented schema is described in [database documentation](docs/database/README.md), with the repository boundary in [architecture documentation](docs/architecture/README.md).
 
 ## Local setup on Windows PowerShell
 
