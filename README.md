@@ -84,4 +84,4 @@ CI runs the backend checks with PostgreSQL 16. No migration or test command shou
 
 To open both repositories in VS Code, choose **File → Open Workspace from File** and select `../Food-Rescue.code-workspace` from this repository. The workspace contains the backend and frontend as separate Git repositories.
 
-The next phase will design and implement REST endpoints and Swagger/OpenAPI documentation, then connect the frontend. Production database deployment, backup, and rollback require their own reviewed plan. Business rules that remain unresolved are tracked in [Business Requirements](docs/BUSINESS_REQUIREMENTS.md).
+The [Phase 3.0 API contract](docs/API_CONTRACT.md) is a design draft. Phase 3.1 will implement reviewed REST endpoints and Swagger/OpenAPI documentation, then connect the frontend. Production database deployment, backup, and rollback require their own reviewed plan. Business rules that remain unresolved are tracked in [Business Requirements](docs/BUSINESS_REQUIREMENTS.md).
