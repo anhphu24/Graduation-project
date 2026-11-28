@@ -45,6 +45,8 @@ INSTALLED_APPS = [
     'catalog',
     'recipes',
     'coupons',
+    'rest_framework',
+    'drf_spectacular',
 ]
 
 MIDDLEWARE = [
@@ -174,3 +176,21 @@ SECURE_HSTS_PRELOAD = env_bool('DJANGO_SECURE_HSTS_PRELOAD', False)
 
 if env_bool('DJANGO_SECURE_PROXY_SSL_HEADER', False):
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# API defaults apply only to /api/v1/ views; existing Admin behavior is unchanged.
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework.authentication.SessionAuthentication'],
+    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
+    'DEFAULT_PAGINATION_CLASS': 'api.pagination.SafePageNumberPagination',
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    'EXCEPTION_HANDLER': 'api.errors.api_exception_handler',
+}
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'Food Rescue API',
+    'DESCRIPTION': 'Phase 3.1.1 authentication foundation; deferred domain operations are not exposed.',
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    'SERVE_PERMISSIONS': ['rest_framework.permissions.AllowAny'],
+}
+
+CSRF_FAILURE_VIEW = 'api.errors.csrf_failure'
