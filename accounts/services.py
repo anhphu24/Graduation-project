@@ -3,9 +3,12 @@ from ipaddress import ip_address
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.db.models import F
+from django.db.models.functions import Lower, Trim
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
@@ -13,6 +16,38 @@ from .models import PasswordResetThrottle, Profile
 
 
 User = get_user_model()
+
+
+def normalize_customer_email(email):
+    if not isinstance(email, str):
+        raise ValidationError({'email': '有効なメールアドレスを入力してください。'})
+    normalized = email.strip().lower()
+    try:
+        validate_email(normalized)
+    except ValidationError as exc:
+        raise ValidationError({'email': '有効なメールアドレスを入力してください。'}) from exc
+    return normalized
+
+
+def _validate_available_email(email, *, exclude_user_id=None):
+    existing = User.objects.annotate(normalized_email=Lower(Trim('email'))).filter(
+        normalized_email=email
+    )
+    if exclude_user_id is not None:
+        existing = existing.exclude(pk=exclude_user_id)
+    if existing.exists():
+        raise ValidationError({'email': 'このメールアドレスは既に使用されています。'})
+
+
+@transaction.atomic
+def create_customer_account(*, email, password):
+    """Registration boundary for customers; no public registration API is exposed yet."""
+    normalized = normalize_customer_email(email)
+    _validate_available_email(normalized)
+    validate_password(password)
+    user = User.objects.create_user(username=normalized, email=normalized, password=password)
+    Profile.objects.create(user=user, role='customer')
+    return user
 
 
 def trusted_client_ip(request):
@@ -142,11 +177,14 @@ def update_customer_profile(*, user, family, given, family_kana, given_kana, ema
     if profile.role != 'customer':
         raise PermissionDenied('カスタマーアカウントではありません。')
 
+    normalized_email = normalize_customer_email(email)
+    _validate_available_email(normalized_email, exclude_user_id=locked_user.pk)
+
     locked_user.last_name = family
     locked_user.first_name = given
-    locked_user.email = email
+    locked_user.email = normalized_email
     # Customer authentication uses the normalized email as username.
-    locked_user.username = email
+    locked_user.username = normalized_email
     locked_user.save(
         update_fields=['last_name', 'first_name', 'email', 'username']
     )

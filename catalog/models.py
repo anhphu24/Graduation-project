@@ -17,12 +17,27 @@ class ProductMaster(models.Model):
     storage = models.CharField(max_length=12, choices=Storage.choices, default=Storage.AMBIENT)
     allergens = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    spec = models.CharField(max_length=180, null=True, blank=True)
+    net_weight_grams = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    origin = models.CharField(max_length=180, null=True, blank=True)
+    default_price_ex_tax = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    tax_rate_percent = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    stock_unit = models.CharField(max_length=20, null=True, blank=True)
+    default_recipe_role = models.CharField(max_length=20, null=True, blank=True)
+    active = models.BooleanField(default=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['chain', 'jan'], condition=Q(jan__isnull=False), name='catalog_unique_chain_jan')]
+        constraints = [
+            models.UniqueConstraint(fields=['chain', 'jan'], condition=Q(jan__isnull=False), name='catalog_unique_chain_jan'),
+            models.CheckConstraint(condition=Q(net_weight_grams__gt=0), name='catalog_net_weight_positive'),
+            models.CheckConstraint(condition=Q(default_price_ex_tax__gte=0), name='catalog_default_price_nonnegative'),
+            models.CheckConstraint(condition=Q(tax_rate_percent__gte=0, tax_rate_percent__lte=100), name='catalog_tax_rate_range'),
+        ]
 
     def clean(self):
         super().clean()
+        if self._state.adding and not (self.stock_unit or '').strip():
+            raise ValidationError({'stock_unit': 'New products require a stock unit.'})
         if self.jan == '':
             self.jan = None
         if self.jan is not None and (len(self.jan) not in (8, 13) or not self.jan.isascii() or not self.jan.isdecimal()):
@@ -65,12 +80,18 @@ class StoreLot(models.Model):
     date_kind = models.CharField(max_length=12, choices=DateKind.choices)
     active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    shelf_location = models.CharField(max_length=200, null=True, blank=True)
+    waste_reduction_eligible = models.BooleanField(default=False)
+    expiry_time = models.TimeField(null=True, blank=True)
+    recommendation_enabled = models.BooleanField(default=True)
+    featured_rank = models.SmallIntegerField(null=True, blank=True)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=['branch', 'lot_code'], name='catalog_unique_branch_lot_code'),
             models.CheckConstraint(condition=Q(regular_price__gte=0), name='catalog_regular_price_nonnegative'),
             models.CheckConstraint(condition=Q(sale_price__gte=0) & Q(sale_price__lte=F('regular_price')), name='catalog_sale_price_valid'),
+            models.CheckConstraint(condition=Q(featured_rank__gte=0), name='catalog_featured_rank_nonnegative'),
         ]
         indexes = [models.Index(fields=['branch', 'active', 'expiry_date'], name='catalog_branch_visible_idx')]
 

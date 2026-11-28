@@ -5,17 +5,19 @@ from types import SimpleNamespace
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import IntegrityError, transaction
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from stores.models import Branch, Chain, Membership
 from stores.permissions import branches_for_user, can_manage_branch, memberships_for_user
 
-from .models import PasswordResetThrottle, Profile
+from .models import PasswordResetThrottle, Profile, SocialIdentity
 from .services import (
     consume_login_attempt,
     consume_password_reset_attempt,
+    create_customer_account,
     deactivate_customer_account,
     refund_login_attempt,
     trusted_client_ip,
@@ -153,13 +155,13 @@ class StoreMembershipPermissionTests(TestCase):
         )
         self.chain = Chain.objects.create(name="Chain A")
         self.other_chain = Chain.objects.create(name="Chain B")
-        self.north = Branch.objects.create(chain=self.chain, name="North", address="N")
-        self.south = Branch.objects.create(chain=self.chain, name="South", address="S")
+        self.north = Branch.objects.create(chain=self.chain, name="North", address="N", store_code="TEST-N", partner_type="test")
+        self.south = Branch.objects.create(chain=self.chain, name="South", address="S", store_code="TEST-S", partner_type="test")
         self.unrelated = Branch.objects.create(
-            chain=self.other_chain, name="Unrelated", address="U",
+            chain=self.other_chain, name="Unrelated", address="U", store_code="TEST-U", partner_type="test",
         )
-        Membership.objects.create(user=self.manager, chain=self.chain)
-        Membership.objects.create(user=self.staff, chain=self.chain, branch=self.north)
+        Membership.objects.create(user=self.manager, chain=self.chain, permission_role="test")
+        Membership.objects.create(user=self.staff, chain=self.chain, branch=self.north, permission_role="test")
 
     def test_chain_manager_sees_both_branches_only_in_own_chain(self):
         self.assertEqual(
@@ -187,3 +189,52 @@ class StoreMembershipPermissionTests(TestCase):
         self.assertFalse(can_manage_branch(self.staff, self.north))
         self.assertFalse(memberships_for_user(AnonymousUser()).exists())
         self.assertFalse(can_manage_branch(AnonymousUser(), self.north))
+
+    def test_inactive_membership_does_not_grant_branch_access(self):
+        Membership.objects.filter(user=self.staff, branch=self.north).update(active=False)
+        self.assertFalse(memberships_for_user(self.staff).exists())
+        self.assertFalse(can_manage_branch(self.staff, self.north))
+
+
+class SocialIdentitySchemaTests(TestCase):
+    def test_provider_subject_is_unique_across_users(self):
+        users = get_user_model()
+        first = users.objects.create_user(username='social-first')
+        second = users.objects.create_user(username='social-second')
+        SocialIdentity.objects.create(user=first, provider='google', provider_subject='subject-1')
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            SocialIdentity.objects.create(user=second, provider='google', provider_subject='subject-1')
+        self.assertEqual(SocialIdentity.objects.count(), 1)
+
+
+class CustomerEmailIntegrityTests(TestCase):
+    def test_legacy_blank_emails_survive_and_nonempty_emails_are_unique_ci(self):
+        users = get_user_model()
+        users.objects.create_user(username='legacy-one', email='')
+        users.objects.create_user(username='legacy-two', email='')
+        users.objects.create_user(username='named-one', email='Member@Example.test')
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            users.objects.create_user(username='named-two', email='member@example.test')
+        self.assertEqual(users.objects.filter(email='').count(), 2)
+
+    def test_registration_normalizes_and_validates_email(self):
+        user = create_customer_account(email='  Member@Example.test  ', password='long-test-password-123')
+        self.assertEqual((user.email, user.username), ('member@example.test', 'member@example.test'))
+        self.assertEqual(user.profile.role, 'customer')
+        with self.assertRaises(ValidationError):
+            create_customer_account(email='MEMBER@example.test', password='long-test-password-123')
+        with self.assertRaises(ValidationError):
+            create_customer_account(email=' ', password='long-test-password-123')
+        with self.assertRaises(ValidationError):
+            create_customer_account(email='invalid-address', password='long-test-password-123')
+
+    def test_profile_update_rejects_case_insensitive_duplicate_email(self):
+        first = create_customer_account(email='first@example.test', password='long-test-password-123')
+        create_customer_account(email='second@example.test', password='long-test-password-123')
+        with self.assertRaises(ValidationError):
+            update_customer_profile(
+                user=first, family='A', given='B', family_kana='エー', given_kana='ビー',
+                email='SECOND@EXAMPLE.TEST',
+            )
+        first.refresh_from_db()
+        self.assertEqual(first.email, 'first@example.test')

@@ -52,7 +52,7 @@ def redeem_coupon(*, staff, token, branch_id, request_key):
     coupon = CustomerCoupon.objects.select_for_update().select_related('branch').get(token=voucher_token)
     if coupon.branch_id != branch_id:
         raise PermissionDenied('Coupon belongs to a different branch.')
-    if not Membership.objects.filter(user=staff, chain_id=coupon.branch.chain_id).filter(
+    if not Membership.objects.filter(user=staff, chain_id=coupon.branch.chain_id, active=True).filter(
         Q(branch_id=branch_id) | Q(branch__isnull=True)
     ).exists():
         raise PermissionDenied('Staff membership does not cover this branch.')

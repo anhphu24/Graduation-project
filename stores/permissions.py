@@ -10,7 +10,7 @@ def memberships_for_user(user):
         or not getattr(user, "is_active", False)
     ):
         return Membership.objects.none()
-    return Membership.objects.filter(user=user).select_related("chain", "branch")
+    return Membership.objects.filter(user=user, active=True).select_related("chain", "branch")
 
 
 def branches_for_user(user):
@@ -28,7 +28,7 @@ def can_manage_branch(user, branch):
         or not getattr(user, "is_active", False)
     ):
         return False
-    return Membership.objects.filter(user=user, chain=branch.chain).filter(
+    return Membership.objects.filter(user=user, chain=branch.chain, active=True).filter(
         Q(branch=branch) | Q(branch__isnull=True)
     ).exists()
 

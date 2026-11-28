@@ -26,10 +26,10 @@ class ConcurrentRedemptionTests(TransactionTestCase):
         customer = users.objects.create_user(username='concurrent_customer')
         self.staff = users.objects.create_user(username='concurrent_staff')
         chain = Chain.objects.create(name='Concurrent Chain')
-        self.branch = Branch.objects.create(chain=chain, name='Concurrent Branch', address='Test')
-        Membership.objects.create(user=self.staff, chain=chain, branch=self.branch)
+        self.branch = Branch.objects.create(chain=chain, name='Concurrent Branch', address='Test', store_code='TEST-CONCURRENT', partner_type='test')
+        Membership.objects.create(user=self.staff, chain=chain, branch=self.branch, permission_role='test')
         template = CouponTemplate.objects.create(
-            branch=self.branch, title='Test offer', terms='At register', discount_kind='yen',
+            branch=self.branch, code='TEST-OFFER', title='Test offer', terms='At register', discount_kind='yen',
             discount_value=Decimal('50'), valid_from=timezone.now() - timedelta(minutes=1),
             valid_until=timezone.now() + timedelta(days=1))
         self.token = issue_coupon(customer=customer, template_id=template.pk).token

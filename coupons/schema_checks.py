@@ -21,15 +21,15 @@ class CouponFlowTests(TestCase):
         self.staff = users.objects.create_user(username='staff', password='test-only')
         self.other_staff = users.objects.create_user(username='other_staff', password='test-only')
         self.chain = Chain.objects.create(name='Demo Chain')
-        self.branch = Branch.objects.create(chain=self.chain, name='North', address='North Street')
-        self.other = Branch.objects.create(chain=self.chain, name='South', address='South Street')
-        Membership.objects.create(user=self.staff, chain=self.chain, branch=self.branch)
-        Membership.objects.create(user=self.other_staff, chain=self.chain, branch=self.other)
+        self.branch = Branch.objects.create(chain=self.chain, name='North', address='North Street', store_code='TEST-N', partner_type='test')
+        self.other = Branch.objects.create(chain=self.chain, name='South', address='South Street', store_code='TEST-S', partner_type='test')
+        Membership.objects.create(user=self.staff, chain=self.chain, branch=self.branch, permission_role='test')
+        Membership.objects.create(user=self.other_staff, chain=self.chain, branch=self.other, permission_role='test')
         self.template = CouponTemplate.objects.create(
-            branch=self.branch, title='50 yen', terms='At register only', discount_kind='yen',
+            branch=self.branch, code='TEST-50', title='50 yen', terms='At register only', discount_kind='yen',
             discount_value=Decimal('50'), valid_from=timezone.now() - timedelta(hours=1),
             valid_until=timezone.now() + timedelta(days=1))
-        product = ProductMaster.objects.create(chain=self.chain, name='Tomato')
+        product = ProductMaster.objects.create(chain=self.chain, name='Tomato', stock_unit='piece')
         self.lot = StoreLot.objects.create(
             branch=self.branch, product=product, lot_code='T1', quantity=5,
             regular_price=Decimal('200'), sale_price=Decimal('150'),
