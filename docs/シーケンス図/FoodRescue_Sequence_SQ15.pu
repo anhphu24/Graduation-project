@@ -1,0 +1,44 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　店舗設定（S06）
+actor "店舗管理者" as U
+boundary "店舗設定画面" as B
+control "店舗API" as V
+control "店舗設定処理" as S
+entity "店舗・担当者・招待・販売時間帯" as M
+database "PostgreSQL" as DB
+U -> B : 店舗情報・担当者・タイムセール時間帯を編集する
+B -> V : 設定保存を要求する
+V -> S : 管理者権限と店舗範囲を確認する
+S -> M : 現在の設定を照会する
+M -> DB : 店舗・所属・招待・販売時間帯を参照する
+DB --> M : 現在の設定
+alt 権限不足・入力不正
+S --> V : 項目別エラー
+V --> B : 修正内容
+B --> U : 修正箇所を表示する
+else 保存可能
+opt 店舗情報の変更
+S -> M : 店舗情報を更新する
+end
+opt 担当者の招待・役割変更
+S -> M : 招待と所属役割を保存する
+end
+opt タイムセール時間帯の変更
+S -> M : 第1・第2時間帯を検証・保存する
+end
+M -> DB : 設定と監査記録を保存する
+DB --> M : 保存結果
+S --> V : 更新後の設定
+V --> B : 設定内容
+B --> U : 保存結果を表示する
+end
+@enduml

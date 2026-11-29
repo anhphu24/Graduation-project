@@ -1,0 +1,42 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　店舗ダッシュボード（S01）
+actor "店舗担当者" as U
+boundary "店舗ダッシュボード" as B
+control "店舗API" as V
+control "店舗集計処理" as S
+entity "所属・確定利用明細・設定" as M
+database "PostgreSQL" as DB
+U -> B : 管理対象店舗を選ぶ
+B -> V : 店舗別の指標を要求する
+V -> S : 所属と担当権限を確認する
+alt 担当外
+S --> V : 権限エラー
+V --> B : 権限エラー
+B --> U : アクセス不可を表示する
+else 担当店舗
+S -> M : 店舗の確定利用明細を取得する
+M -> DB : 確定利用の明細・割引を参照する
+DB --> M : 確定購入明細・削減対象区分・利用別割引（重複なし）
+M --> S : 数量・単位重量記録・削減対象・確定価格・割引額
+S -> M : 利用時のCO₂係数記録を取得する
+M -> DB : 利用記録の係数記録を参照する
+DB --> M : 利用別の係数記録
+S -> S : 食品ロス削減量(kg)＝Σ（対象数量×記録重量(g)）÷1000
+S -> S : CO₂削減量(kg)＝Σ（利用別削減量×係数記録）
+S -> S : 売上＝Σ数量×確定価格－Σ利用別割引
+S --> V : 重複を除いた集計結果
+V --> B : 店舗別の指標
+B --> U : 食品・CO₂・売上の指標を表示する
+end
+note over S,DB : 発行のみのクーポンは集計しない
+note over S,DB : 利用時に係数未登録ならCO₂値を表示せず登録を案内する
+@enduml

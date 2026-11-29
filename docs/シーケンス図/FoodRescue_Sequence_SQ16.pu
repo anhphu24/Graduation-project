@@ -1,0 +1,36 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　レジでのクーポン照合（S05）
+actor "店舗担当者" as U
+boundary "レジ確認画面" as B
+control "レジ確認API" as V
+control "クーポン照合処理" as S
+entity "券・セット・企画・購入明細" as M
+database "PostgreSQL" as DB
+U -> B : 提示コードとレシート情報を入力する
+B -> V : クーポン照合を要求する
+V -> S : 担当店舗・券状態を検証する
+S -> M : 券に紐づくセットと企画を取得する
+M -> DB : 券・対象商品・有効期間を参照する
+DB --> M : 適用条件
+S -> M : 購入商品・数量・購入日時を照合する
+M --> S : 適合性と割引見込み
+alt 権限外・期限切れ・使用済み・商品不足
+S --> V : 不適合の理由
+V --> B : 利用不可を返す
+B --> U : 理由を表示する
+else 利用条件に適合
+S --> V : 照合結果
+V --> B : 対象商品と割引見込み
+B --> U : 購入明細の確認内容を表示する
+end
+note over S,DB : 照合だけではクーポンを利用済みにしない
+@enduml

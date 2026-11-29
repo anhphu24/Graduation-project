@@ -1,0 +1,34 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　商品詳細表示（C03）
+actor "利用者" as U
+boundary "商品詳細画面" as B
+control "商品API" as V
+control "商品詳細取得処理" as S
+entity "商品・ロット・棚配置" as M
+database "PostgreSQL" as DB
+U -> B : 商品を選択する
+B -> V : 店舗別の商品詳細を要求する
+V -> S : 公開商品か確認する
+S -> M : 商品仕様・原産地・画像を取得する
+M -> DB : 商品と有効ロット・棚配置を参照する
+DB --> M : 商品・在庫・棚位置
+M --> S : 価格・期限・棚位置を含む詳細
+alt 非公開または対象外
+S --> V : 商品なし
+V --> B : 該当なしを返す
+B --> U : 理由を表示する
+else 表示可能
+S --> V : 商品詳細
+V --> B : 詳細と店舗内の棚位置
+B --> U : 商品情報・棚マップを表示する
+end
+@enduml

@@ -1,0 +1,47 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　ログイン（C10）
+actor "利用者" as U
+boundary "ログイン画面" as B
+control "認証API" as V
+control "ログイン処理" as S
+entity "利用者・外部認証連携" as M
+participant "外部認証事業者" as O
+database "PostgreSQL" as DB
+U -> B : ログイン方法を選ぶ
+alt メールアドレスとパスワード
+B -> V : 資格情報を送信する
+V -> S : 資格情報を検証する
+S -> M : 利用者を照合する
+M -> DB : 利用者を参照する
+DB --> M : 利用者情報
+M --> S : 照合結果
+else 外部認証
+B -> O : 認可を要求する
+O --> B : 認可コード
+B -> V : 認可コードを送信する
+V -> S : 外部IDを検証する
+S -> O : コードを照合する
+O --> S : 検証済みの外部ID
+S -> M : 外部IDと利用者を対応付ける
+M -> DB : 外部認証連携を参照・登録する
+DB --> M : 対応付け結果
+end
+alt 認証失敗または利用停止
+S --> V : 認証エラー
+V --> B : 理由を返す
+B --> U : エラーを表示する
+else 認証成功
+S --> V : セッションを発行する
+V --> B : 利用者情報を返す
+B --> U : ホーム画面へ遷移する
+end
+@enduml

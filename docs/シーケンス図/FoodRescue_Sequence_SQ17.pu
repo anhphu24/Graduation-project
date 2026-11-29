@@ -1,0 +1,52 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　レジでの利用確定（S05）
+actor "店舗担当者" as U
+boundary "レジ確認画面" as B
+control "レジ確認API" as V
+control "クーポン利用処理" as S
+entity "券・利用・購入明細・監査" as M
+database "PostgreSQL" as DB
+U -> B : レシートと対象商品・数量・価格を確認する
+B -> V : 券ID・購入明細・割引・要求IDを送る
+V -> S : 担当店舗と操作権限を検証する
+S -> M : 要求IDを確認し、券を排他ロックする
+M -> DB : 券の利用状態を照会する
+DB --> M : 最新の利用状態
+alt 同一要求IDで利用済み
+M --> S : 前回の確定結果
+S --> V : 同じ確定結果
+V --> B : 前回結果を返す
+B --> U : 利用結果を表示する
+else 異なる要求IDで利用済み
+M --> S : 利用不可
+S --> V : 利用済みエラー
+V --> B : 理由を返す
+B --> U : 再利用不可を表示する
+else 未使用
+S -> M : 期限・商品・数量・価格を再確認する
+M -> DB : 企画・セット・ロット・重量・チェーン係数を参照する
+DB --> M : 利用条件・商品情報・係数
+alt 購入条件に不適合
+S --> V : 条件不適合エラー
+V --> B : 不足商品・数量を返す
+B --> U : 修正箇所を表示する
+else 購入条件に適合
+S -> M : 明細の数量・重量・価格・削減対象を記録する
+S -> M : 割引・係数記録・券利用・監査を記録する
+M -> DB : 券・購入明細・要求IDを単一取引で保存する
+DB --> M : 確定結果
+S --> V : 利用済み結果
+V --> B : 確定結果を返す
+B --> U : 利用結果を表示する
+end
+end
+@enduml

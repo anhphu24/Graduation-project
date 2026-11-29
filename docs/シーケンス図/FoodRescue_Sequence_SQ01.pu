@@ -1,0 +1,44 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　会員登録（C10）
+actor "利用者" as U
+boundary "会員登録画面" as B
+control "認証API" as V
+control "会員登録処理" as S
+entity "利用者・プロフィール" as M
+database "PostgreSQL" as DB
+U -> B : 登録情報を入力する
+B -> V : 会員登録を要求する
+activate V
+V -> S : 会員登録を行う
+activate S
+S -> M : 登録情報を確認する
+activate M
+M -> DB : 利用者を参照する
+DB --> M : データ取得
+M --> S : 参照結果
+alt 登録できない場合
+S --> V : 処理できない理由
+V --> B : 処理結果を返す
+B --> U : 入力内容を修正する
+else 登録できた場合
+S -> M : 利用者・プロフィールを登録する
+M -> DB : データ登録
+DB --> M : 登録・更新結果
+M --> S : 処理結果
+S --> V : 処理結果
+V --> B : 処理結果を返す
+B --> U : 登録結果を表示する
+end
+deactivate M
+deactivate S
+deactivate V
+@enduml

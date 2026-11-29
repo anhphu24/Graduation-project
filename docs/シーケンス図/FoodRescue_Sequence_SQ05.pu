@@ -1,0 +1,34 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　店舗選択・商品検索（C01・C02）
+actor "利用者" as U
+boundary "店舗・商品検索画面" as B
+control "検索API" as V
+control "商品検索処理" as S
+entity "店舗・商品・在庫" as M
+database "PostgreSQL" as DB
+U -> B : 近隣店舗・検索条件を指定する
+B -> V : 店舗と商品を検索する
+V -> S : 公開条件と検索条件を検証する
+S -> M : 店舗・商品・販売可能な在庫を照会する
+M -> DB : 地域・店舗・商品・ロットを検索する
+DB --> M : 該当データ
+M --> S : 店舗別の商品と価格・数量
+alt 該当なし
+S --> V : 空の一覧
+V --> B : 空の一覧を返す
+B --> U : 該当商品なしを表示する
+else 該当あり
+S --> V : 検索結果
+V --> B : 店舗と商品一覧を返す
+B --> U : 条件に合う商品を表示する
+end
+@enduml

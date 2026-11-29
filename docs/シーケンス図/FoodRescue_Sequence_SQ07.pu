@@ -1,0 +1,47 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　レシピ提案（C04）
+actor "利用者" as U
+boundary "レシピ提案画面" as B
+control "レシピAPI" as V
+control "レシピ提案処理" as S
+control "AI提案生成器" as A
+entity "レシピ・材料・手順" as M
+database "PostgreSQL" as DB
+U -> B : 食材・人数・調理条件を指定する
+B -> V : レシピ候補を要求する
+V -> S : 入力と利用可能な食材を検証する
+S -> M : 店舗の商品と材料を照会する
+M -> DB : 商品・在庫・レシピを参照する
+DB --> M : 利用できる材料
+M --> S : 提案用の材料
+S -> A : 条件に合うレシピを生成する
+A --> S : 料理・材料・調理手順
+alt 提案不可・材料不足
+S --> V : 理由を返す
+V --> B : 候補なし
+B --> U : 条件の変更を案内する
+else 提案可能
+S -> M : レシピ・材料・手順を保存する
+M -> DB : レシピと手順を登録する
+DB --> M : レシピID
+S --> V : 構造化した候補
+V --> B : 材料・手順を返す
+B --> U : レシピを表示する
+opt お気に入りに保存
+U -> B : レシピを保存する
+B -> V : 本人の保存を要求する
+V -> M : 保存済みレシピを登録する
+M -> DB : 利用者とレシピの組を保存する
+V --> B : 保存状態
+end
+end
+@enduml

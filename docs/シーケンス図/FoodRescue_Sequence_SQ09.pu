@@ -1,0 +1,41 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam sequenceMessageSpacing 0
+skinparam sequenceParticipantPadding 10
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　クーポン取得（C06）
+actor "利用者" as U
+boundary "クーポン取得画面" as B
+control "クーポンAPI" as V
+control "クーポン発行処理" as S
+entity "企画・セット・顧客クーポン" as M
+database "PostgreSQL" as DB
+U -> B : 保存したセットと企画を選ぶ
+B -> V : クーポン取得を要求する
+V -> S : 本人・店舗・発行条件を検証する
+S -> M : 対象企画とセットを照会する
+M -> DB : 企画・対象商品・セット・保有券を参照する
+DB --> M : 発行条件
+M --> S : 発行可否
+alt 発行条件を満たさない
+S --> V : 取得不可と理由
+V --> B : 理由を返す
+B --> U : 取得できない理由を表示する
+else 発行可能
+S -> M : セットに紐づく顧客クーポンを発行する
+M -> DB : 一意の提示コードと発行履歴を保存する
+DB --> M : クーポンID
+S --> V : 発行結果
+V --> B : 提示コード・有効期間
+B --> U : 取得した券を表示する
+end
+note over S,DB : 購入内容の適合性はレジ利用時に確認する
+note over S,DB : 発行時に在庫の引当は行わない
+@enduml

@@ -1,0 +1,44 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　ログアウト（C09・C10）
+actor "利用者" as U
+boundary "マイページ" as B
+control "認証API" as V
+control "ログアウト処理" as S
+entity "セッション" as M
+database "PostgreSQL" as DB
+U -> B : ログアウトを選ぶ
+B -> V : ログアウトを要求する
+activate V
+V -> S : ログアウトを行う
+activate S
+S -> M : セッションを終了する
+activate M
+M -> DB : セッションを参照する
+DB --> M : データ取得
+M --> S : 参照結果
+alt セッションがない場合
+S --> V : 処理できない理由
+V --> B : 処理結果を返す
+B --> U : ログイン画面を表示する
+else セッションがある場合
+S -> M : セッションを無効化する
+M -> DB : データ更新
+DB --> M : 登録・更新結果
+M --> S : 処理結果
+S --> V : 処理結果
+V --> B : 処理結果を返す
+B --> U : ログアウト結果を表示する
+end
+deactivate M
+deactivate S
+deactivate V
+@enduml

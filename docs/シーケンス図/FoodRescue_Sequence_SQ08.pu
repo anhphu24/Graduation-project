@@ -1,0 +1,44 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　食材セット選択（C05）
+actor "利用者" as U
+boundary "食材セット画面" as B
+control "レシピセットAPI" as V
+control "セット選択処理" as S
+entity "レシピセット・選択明細" as M
+database "PostgreSQL" as DB
+U -> B : レシピと店舗・商品を選ぶ
+B -> V : セット候補を要求する
+V -> S : 材料と販売商品の対応を確認する
+S -> M : 店舗別の商品・価格・在庫を取得する
+M -> DB : 材料・商品・有効ロットを参照する
+DB --> M : 候補と参考価格
+M --> S : セット候補
+S --> V : セット候補
+V --> B : 商品構成を返す
+B --> U : 内容と参考価格を表示する
+U -> B : セットの構成を確定する
+B -> V : 選択内容を送信する
+V -> S : 店舗と明細を検証する
+alt 必須材料不足・商品無効
+S --> V : 項目別エラー
+V --> B : 修正内容
+B --> U : 選択を修正する
+else 保存可能
+S -> M : 選択したセットと明細を保存する
+M -> DB : セット・明細を登録する
+DB --> M : セットID
+S --> V : 保存結果
+V --> B : セットIDと構成
+B --> U : 保存したセットを表示する
+end
+note over S,DB : セット保存時に在庫の引当は行わない
+@enduml

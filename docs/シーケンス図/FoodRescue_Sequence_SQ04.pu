@@ -1,0 +1,37 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　プロフィール更新（C09）
+actor "利用者" as U
+boundary "マイページ" as B
+control "会員API" as V
+control "プロフィール更新処理" as S
+entity "プロフィール・住所" as M
+database "PostgreSQL" as DB
+U -> B : 氏名・住所・近隣店舗設定を変更する
+B -> V : 本人の更新内容を送信する
+V -> S : 認証と入力値を検証する
+S -> M : 本人のプロフィールを取得する
+M -> DB : プロフィール・住所を参照する
+DB --> M : 現在の登録内容
+M --> S : 本人の情報
+alt 入力不正または本人以外
+S --> V : 項目別エラー・権限エラー
+V --> B : エラーを返す
+B --> U : 修正箇所を表示する
+else 更新可能
+S -> M : 住所と近隣店舗設定を更新する
+M -> DB : 本人情報を保存する
+DB --> M : 保存結果
+S --> V : 更新後の情報
+V --> B : 更新後のプロフィール
+B --> U : 保存完了を表示する
+end
+@enduml

@@ -1,0 +1,37 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　在庫管理（S03）
+actor "店舗担当者" as U
+boundary "在庫管理画面" as B
+control "在庫API" as V
+control "ロット管理処理" as S
+entity "在庫ロット・棚配置" as M
+database "PostgreSQL" as DB
+U -> B : 数量・期限日時・棚位置を入力する
+B -> V : ロット登録または更新を要求する
+V -> S : 店舗権限・数量・期限を検証する
+S -> M : 対象商品とロットを確認する
+M -> DB : チェーン共通の商品マスター・店舗ロットを参照する
+DB --> M : 現在のロット
+M --> S : 更新可否
+alt 対象外・数量不正・期限不正
+S --> V : 項目別エラー
+V --> B : 更新不可の理由
+B --> U : 修正箇所を表示する
+else 更新可能
+S -> M : 数量・期限日時・棚位置を保存する
+M -> DB : ロットを登録・更新する
+DB --> M : 保存結果
+S --> V : 最新の在庫
+V --> B : ロット一覧と期限情報
+B --> U : 在庫と棚位置を表示する
+end
+@enduml

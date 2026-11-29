@@ -1,45 +1,61 @@
-# Food Rescue Backend
+# Food Rescue バックエンド
 
-Food Rescue is a food-waste reduction project centered on discovering products, assembling recipe-based ingredient sets, and using discount coupons at checkout. This repository contains the independent Django/PostgreSQL backend. The [React frontend](https://github.com/anhphu24/food-rescue-frontend) is a separate repository and currently runs with mock data; no frontend-to-backend REST integration exists yet.
+## プロジェクト概要・開発目的
 
-The current domain implementation is a provisional MVP baseline. The 11 open business decisions (O-01–O-11) remain deferred in [Business Requirements](docs/BUSINESS_REQUIREMENTS.md). Demo behavior must not be interpreted as approved production policy.
+Food Rescue は、食品ロスの削減を目的とする卒業制作です。利用者が店舗の商品を探し、レシピに必要な食材セットを選び、対象商品を購入する際に割引クーポンを利用する仕組みを設計しています。このリポジトリは Django と PostgreSQL によるバックエンドを管理します。[React フロントエンド](https://github.com/anhphu24/food-rescue-frontend) は独立したリポジトリです。
 
-## Architecture and stack
+## システム概要・主な機能
 
-Django models, services, permissions, and management commands use PostgreSQL. Django Admin is the only HTTP interface currently configured at `/admin/`; REST API and Swagger/OpenAPI documentation are planned, not implemented. Authentication, store Membership authorization, data integrity, and coupon reuse protection remain backend responsibilities.
+- アカウント、店舗・スタッフ権限、商品・在庫ロット、レシピ・食材セット、クーポンのデータモデル
+- Django Admin、既存のクーポン発行・利用記録サービス、重複利用を防ぐデータベース制約とトランザクション
+- セッション認証の基盤 API：`GET /api/v1/auth/csrf`、`POST /api/v1/auth/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`
+- 開発環境用 OpenAPI スキーマ `/api/schema/` と Swagger UI `/api/docs/`
 
-Issuing a coupon does not create an order or reserve stock. Django Admin and backend tests use local PostgreSQL; the React demo runs independently with browser-local data.
+クーポン利用時の購入対象はレジ担当者が手動で確認する設計です。POS 連携、オンライン決済、注文・予約機能は対象外です。**現時点では、商品・在庫・レシピ・クーポンの REST API と React 画面との接続はありません。** フロントエンドのサンプル動作を、バックエンドで確定した業務規則として扱わないでください。
 
-| Technology | Version or constraint |
+## 使用技術
+
+| 技術 | ローカル環境で確認したバージョン |
 | --- | --- |
-| Python | 3.13.3 in the verified local environment |
-| Django | 5.2.19, pinned in `requirements.txt` |
-| PostgreSQL | 19.0 in the verified local environment; CI uses PostgreSQL 16 |
-| psycopg | 3.3.9 installed locally; `>=3.2,<4` in `requirements.txt` |
-| django-anymail | 15.2, pinned in `requirements.txt` |
+| Python | 3.13.3 |
+| Django | 5.2.19 |
+| PostgreSQL | 19.0（CI は 16） |
+| psycopg | 3.3.9 |
+| Django REST Framework | 3.17.2 |
+| drf-spectacular | 0.30.0 |
+| django-anymail | 15.2 |
 
-## Repository structure
+Python の依存関係は `requirements.txt` に固定しています。
+
+## システム構成・ディレクトリ構成
 
 ```text
-accounts/             User profiles, authentication services, and account tests
-stores/               Chains, branches, Membership, and store permissions
-catalog/              Products and store inventory lots
-recipes/              Recipes and ingredient sets
-coupons/              Coupon templates, issuance, redemption, and checks
-config/               Django settings, Admin URLs, ASGI/WSGI
-docs/                 Business requirements, architecture, and database design
-scripts/              Database verification and CI helpers
-.github/workflows/     Backend CI and smoke-check configuration
-manage.py              Django command entry point
-requirements.txt       Python dependencies
-.env.example           Development environment variable examples
+accounts/             利用者プロフィール、認証関連モデル・サービス
+stores/               チェーン、店舗、スタッフ権限・設定
+catalog/              商品マスター、画像、店舗別在庫ロット
+recipes/              レシピ、食材セット、手順、保存済みレシピ
+coupons/              クーポン、対象商品、レジ確認・利用記録
+api/                  セッション認証、共通権限、エラー形式、API テスト
+config/               Django 設定、URL、ASGI、WSGI
+docs/                 業務要件、API 契約、データベース・学術設計書
+scripts/              データベース確認と CI 用スクリプト
+.github/workflows/     バックエンドの CI 設定
+manage.py              Django 管理コマンド
+requirements.txt       Python 依存関係
+.env.example           環境変数の記入例
 ```
 
-Each of the five applications retains its standard Django scaffold files and migration history. The implemented schema is described in [database documentation](docs/database/README.md), with the repository boundary in [architecture documentation](docs/architecture/README.md).
+## データベース構成
 
-## Local setup on Windows PowerShell
+PostgreSQL を使用します。5 つの Django アプリにあるドメインモデルと Django 標準の `auth.User` を利用し、認証テーブルを重複作成しません。完成版の[テーブル設計書](docs/テーブル設計書/26_テーブル設計書.xlsx)は 24 テーブルを定義しています。新しいモデルと migration は、既存データを保持するため段階的に追加しています。旧データの必須項目は不明な値を補わず `NULL` を維持し、新規作成時に必要な項目を検証します。メールアドレスが空ではない利用者には、大文字と小文字を区別しない一意性を PostgreSQL で適用します。既存の利用者データベースには、内容と移行値を確認せず migration を適用しないでください。
 
-Install Python and PostgreSQL, then create the isolated local development and test databases and role described in [database setup](docs/database/README.md). Run these commands from this repository root:
+データベース名、ローカル開発用ロール、初期化手順は[データベース資料](docs/database/README.md)を参照してください。クーポン取得時に在庫を確保・減算しません。
+
+## 開発環境・環境変数
+
+開発用設定は `config.settings_greenfield`、URL 設定は `config.urls_greenfield` です。接続先はローカルの指定された PostgreSQL 開発データベースに制限されています。`.env.example` は変数名の例であり、Django が自動で読み込むファイルではありません。実際のパスワードや秘密鍵を Git に登録しないでください。
+
+Windows PowerShell でこのリポジトリのルートから設定します。PostgreSQL のパスワードはユーザー専用の `%APPDATA%\postgresql\pgpass.conf` または一時的な環境変数で管理してください。
 
 ```powershell
 python -m venv .venv
@@ -49,39 +65,49 @@ $env:FOOD_RESCUE_PG_NAME = 'food_rescue_phase2_dev'
 $env:FOOD_RESCUE_PG_HOST = 'localhost'
 $env:FOOD_RESCUE_PG_PORT = '5432'
 $env:FOOD_RESCUE_PG_USER = 'food_rescue_dev'
+```
+
+`DJANGO_SECRET_KEY`、`DJANGO_DEBUG`、`DJANGO_ALLOWED_HOSTS` も環境に応じて設定します。値とその他の変数は `.env.example` を参照してください。
+
+## 環境構築・起動方法
+
+新しく作成した**空の開発用データベース**で migration を適用してから起動します。既存データを含むデータベースには、この手順をそのまま適用しないでください。
+
+```powershell
 .\.venv\Scripts\python.exe manage.py check
+.\.venv\Scripts\python.exe manage.py migrate
+.\.venv\Scripts\python.exe manage.py createsuperuser
 .\.venv\Scripts\python.exe manage.py runserver
 ```
 
-The development server listens at `http://127.0.0.1:8000/`; the configured Django Admin page is `http://127.0.0.1:8000/admin/`. A superuser account is required to sign in. For a fresh isolated database, create one with `.\.venv\Scripts\python.exe manage.py createsuperuser` after migration.
+起動後は `http://127.0.0.1:8000/admin/` で Django Admin にアクセスできます。開発環境では `http://127.0.0.1:8000/api/docs/` から API 仕様を確認できます。
 
-`manage.py` uses `config.settings_greenfield` and `config.urls_greenfield`. The settings guard accepts only the named loopback development database on port 5432; tests use `test_food_rescue_phase2_dev`. Set `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, and `DJANGO_ALLOWED_HOSTS` appropriately for a local session. See [`.env.example`](.env.example) for names and safe placeholders. Django does **not** load that file automatically. Keep the PostgreSQL password in a user-local `%APPDATA%\postgresql\pgpass.conf` or a temporary environment variable; never commit real credentials or data.
-
-For a **new, empty isolated database only**, verify it, apply migrations, and load fictional seed data:
+新規の空のローカル開発データベースには、架空のレシピセットとレジ確認までを含むデモデータを任意で投入できます。デモ用アカウントにはログイン可能なパスワードを設定しません。既存データを持つデータベースでは実行前に内容を確認してください。
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/verify_phase2_database.py
-.\.venv\Scripts\python.exe manage.py migrate
 .\.venv\Scripts\python.exe manage.py seed_phase2
 ```
 
-Do not run the empty-database verifier or seed command against an existing populated database. Existing application records must be preserved.
+## テスト実行方法
 
-## Backend verification
-
-Use the same environment variables shown above. The test command targets the dedicated PostgreSQL test database and runs the existing 25 regression tests:
+上記の環境変数を設定した PowerShell で実行します。Django のテストは専用の `test_food_rescue_phase2_dev` を使用し、通常の開発データベースのレコードを変更しません。
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py check
-.\.venv\Scripts\python.exe manage.py migrate --check
 .\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
-.\.venv\Scripts\python.exe manage.py test accounts.tests catalog.schema_checks recipes.schema_checks coupons.schema_checks coupons.postgres_checks --keepdb
+.\.venv\Scripts\python.exe manage.py showmigrations
+.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests --keepdb
+.\.venv\Scripts\python.exe manage.py spectacular --validate --fail-on-warn --file NUL
 ```
 
-CI runs the backend checks with PostgreSQL 16. No migration or test command should be pointed at production data.
+PostgreSQL のテストデータベースを初めて作成するために、ロールに `CREATEDB` 権限が必要な場合があります。`--keepdb` は既存の専用テストデータベースを再利用します。
 
-## Workspace and next phase
+## 設計書・関連リポジトリ
 
-To open both repositories in VS Code, choose **File → Open Workspace from File** and select `../Food-Rescue.code-workspace` from this repository. The workspace contains the backend and frontend as separate Git repositories.
+- [業務要件](docs/BUSINESS_REQUIREMENTS.md)：未確定の判断事項 O-01～O-11 を含む
+- [データベース資料](docs/database/README.md)と[テーブル設計書](docs/テーブル設計書/26_テーブル設計書.xlsx)
+- [API 契約](docs/API_CONTRACT.md)：認証基盤以外のエンドポイントは設計段階
+- [シーケンス図](docs/シーケンス図/24_シーケンス図.xlsx)、[クラス図](docs/クラス図/25_クラス図.xlsx)、[ユースケース記述・テスト仕様書](docs/ユースケース記述テスト仕様書/07_ユースケース記述テスト仕様書.xlsx)
+- [Food Rescue フロントエンド](https://github.com/anhphu24/food-rescue-frontend)
 
-The [Phase 3.0 API contract](docs/API_CONTRACT.md) is a design draft. Phase 3.1 will implement reviewed REST endpoints and Swagger/OpenAPI documentation, then connect the frontend. Production database deployment, backup, and rollback require their own reviewed plan. Business rules that remain unresolved are tracked in [Business Requirements](docs/BUSINESS_REQUIREMENTS.md).
+VS Code では **File → Open Workspace from File** から `../Food-Rescue.code-workspace` を開きます。両アプリを独立した Git リポジトリとして扱えます。

@@ -1,0 +1,37 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　商品登録（S02・S02-B）
+actor "店舗担当者" as U
+boundary "商品登録画面" as B
+control "商品API" as V
+control "商品登録処理" as S
+entity "商品マスター・商品画像" as M
+database "PostgreSQL" as DB
+U -> B : 名称・JAN・仕様・原産地・画像を入力する
+B -> V : 商品登録または更新を要求する
+V -> S : 店舗権限と必須項目を検証する
+S -> M : チェーン内のJAN重複を確認する
+M -> DB : チェーン共通の商品マスターを参照する
+DB --> M : 既存商品
+M --> S : 登録可否
+alt 権限不足・重複・入力不正
+S --> V : 項目別エラー
+V --> B : エラーを返す
+B --> U : 修正箇所を表示する
+else 登録可能
+S -> M : 仕様・原産地・表示情報を保存する
+M -> DB : 商品マスターと商品画像を登録・更新する
+DB --> M : 商品ID
+S --> V : 保存結果
+V --> B : 商品詳細
+B --> U : 登録結果を表示する
+end
+@enduml

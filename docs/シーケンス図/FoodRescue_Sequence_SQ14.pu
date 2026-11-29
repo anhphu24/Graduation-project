@@ -1,0 +1,37 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　クーポン企画管理（S04）
+actor "店舗管理者" as U
+boundary "クーポン企画画面" as B
+control "クーポンAPI" as V
+control "企画管理処理" as S
+entity "企画・対象商品" as M
+database "PostgreSQL" as DB
+U -> B : 割引・期間・時間帯・上限・対象商品を入力する
+B -> V : 企画保存を要求する
+V -> S : 管理者権限と条件の整合性を検証する
+S -> M : 店舗と既存企画を照会する
+M -> DB : 店舗・企画・対象商品を参照する
+DB --> M : 現在の設定
+M --> S : 変更可能性
+alt 権限不足・期間矛盾・上限不正
+S --> V : 項目別エラー
+V --> B : 修正内容
+B --> U : 修正箇所を表示する
+else 保存可能
+S -> M : 企画と対象商品を保存する
+M -> DB : 企画・対象商品を登録・更新する
+DB --> M : 保存結果
+S --> V : 保存した企画
+V --> B : 企画の詳細
+B --> U : 条件を表示する
+end
+@enduml

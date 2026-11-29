@@ -1,0 +1,2 @@
+Food Rescue Frontend: https://github.com/anhphu24/food-rescue-frontend
+Food Rescue Backend: https://github.com/anhphu24/Graduation-project
