@@ -93,8 +93,10 @@ class Command(BaseCommand):
         recipe, _ = Recipe.objects.get_or_create(
             title='トマトと豆腐のサラダ（架空）',
             defaults={'description': 'デモ用の簡単な献立', 'instructions': '食材を切って盛り付ける。',
-                      'source': Recipe.Source.AI, 'generated_at': timezone.now()}
+                      'source': Recipe.Source.EDITORIAL, 'is_customer_approved': True}
         )
+        if not recipe.is_customer_approved:
+            raise CommandError('The existing demo recipe requires review before coupon issuance.')
         RecipeStep.objects.get_or_create(
             recipe=recipe, step_number=1,
             defaults={'title': '食材を準備する', 'description': 'トマトと豆腐を用意する。'},
@@ -151,7 +153,7 @@ class Command(BaseCommand):
                     staff=staff, token=coupon.token, branch_id=shibuya.pk,
                     payload={
                         'request_key': uuid.uuid5(uuid.NAMESPACE_DNS, 'food-rescue-demo-redemption'),
-                        'verified_at': now, 'applied_discount_amount': demo_template.discount_value,
+                        'verified_at': timezone.now(), 'applied_discount_amount': demo_template.discount_value,
                         'items': [
                             {'recipe_set_item_id': item.pk, 'verified_quantity': item.quantity,
                              'confirmed_unit_price': item.lot.sale_price}

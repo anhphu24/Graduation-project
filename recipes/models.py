@@ -13,6 +13,7 @@ class Recipe(models.Model):
     description = models.TextField(blank=True)
     instructions = models.TextField()
     source = models.CharField(max_length=12, choices=Source.choices)
+    is_customer_approved = models.BooleanField(default=False)
     generated_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     subtitle = models.CharField(max_length=200, null=True, blank=True)

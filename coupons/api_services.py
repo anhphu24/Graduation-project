@@ -15,6 +15,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from api.errors import Conflict
 from accounts.models import Profile
 from recipes.models import RecipeSet
+from recipes.api_services import public_recipes
 from stores.models import Branch
 from stores.permissions import can_manage_branch
 
@@ -103,6 +104,8 @@ def issue_recipe_set_coupon(*, customer, template_id, recipe_set_id):
         raise Conflict('The offer and recipe set belong to different branches.')
     if template.recipe_id is not None and template.recipe_id != recipe_set.recipe_id:
         raise ValidationError({'recipe_set_id': ['The recipe does not match this offer.']})
+    if not public_recipes().filter(pk=recipe_set.recipe_id).exists():
+        raise Conflict('This recipe is not approved for customer use.')
     now = timezone.now()
     if not template.active or not template.valid_from <= now < template.valid_until:
         raise Conflict('This offer is not currently available.')
@@ -221,6 +224,8 @@ def redeem_verified_coupon(*, staff, token, branch_id, payload):
         raise Conflict('Coupon has expired.')
     if payload['verified_at'] > now:
         raise ValidationError({'verified_at': ['Confirmation time cannot be in the future.']})
+    if payload['verified_at'] < coupon.issued_at:
+        raise ValidationError({'verified_at': ['Confirmation time cannot precede coupon issuance.']})
 
     set_items = {
         item.pk: item for item in coupon.recipe_set.items.select_related('lot__product').all()

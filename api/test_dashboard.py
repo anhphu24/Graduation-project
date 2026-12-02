@@ -1,0 +1,79 @@
+"""Dashboard totals use only complete, branch-scoped cashier confirmations."""
+
+import uuid
+from datetime import timedelta
+from decimal import Decimal
+
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from coupons.models import CouponRedemption, CustomerCoupon
+
+from .test_coupons import CouponFixture
+
+
+class DashboardApiTests(CouponFixture, TestCase):
+    def setUp(self):
+        self.make_fixture()
+
+    def dashboard(self, branch=None):
+        return self.staff_client.get(f'/api/v1/branches/{(branch or self.branch).pk}/dashboard')
+
+    def test_eligible_confirmed_totals_and_duplicate_retry(self):
+        token = self.issue().data['token']
+        payload = self.redemption_payload()
+        self.assertEqual(self.dashboard().data['coupon_redemption_count'], 0)
+        self.assertEqual(self.staff_client.post(self.redeem_url(token), payload, format='json').status_code, 201)
+        self.assertEqual(self.staff_client.post(self.redeem_url(token), payload, format='json').status_code, 200)
+        result = self.dashboard()
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.data['food_waste_reduction_kg'], '0.40000')
+        self.assertEqual(result.data['co2_reduction_kg'], '0.850000')
+        self.assertTrue(result.data['co2_available'])
+        self.assertEqual(result.data['related_sales_revenue_yen'], '252.00')
+        self.assertEqual(result.data['coupon_redemption_count'], 1)
+
+    def test_missing_factor_marks_co2_unavailable_without_losing_other_totals(self):
+        self.chain.co2_factor_kg_per_kg = None
+        self.chain.save()
+        token = self.issue().data['token']
+        self.assertEqual(self.staff_client.post(
+            self.redeem_url(token), self.redemption_payload(), format='json',
+        ).status_code, 201)
+        result = self.dashboard().data
+        self.assertFalse(result['co2_available'])
+        self.assertIsNone(result['co2_reduction_kg'])
+        self.assertEqual(result['food_waste_reduction_kg'], '0.40000')
+        self.assertEqual(result['related_sales_revenue_yen'], '252.00')
+
+    def test_incomplete_legacy_redemption_and_issued_only_coupon_are_excluded(self):
+        now = timezone.now()
+        legacy = CustomerCoupon.objects.create(
+            template=self.template, customer=self.other_customer, branch=self.branch,
+            chain_name=self.chain.name, branch_name=self.branch.name, title='Historical', terms='Historical',
+            discount_kind='yen', discount_value=Decimal('50.00'), issued_at=now,
+            expires_at=now + timedelta(days=1),
+        )
+        CouponRedemption.objects.create(
+            coupon=legacy, branch=self.branch, staff=self.staff, request_key=uuid.uuid4(),
+            redeemed_at=now,
+        )
+        self.assertEqual(self.dashboard().data['coupon_redemption_count'], 0)
+        self.issue()
+        self.assertEqual(self.dashboard().data['coupon_redemption_count'], 0)
+
+    def test_customer_and_other_branch_cannot_read_dashboard(self):
+        url = f'/api/v1/branches/{self.branch.pk}/dashboard'
+        self.assertEqual(APIClient().get(url).status_code, 401)
+        self.assertEqual(self.customer_client.get(url).status_code, 403)
+        self.assertEqual(self.outsider_client.get(url).status_code, 403)
+        self.assertEqual(self.dashboard(self.other_branch).status_code, 403)
+
+    def test_malformed_snapshot_is_excluded(self):
+        token = self.issue().data['token']
+        self.assertEqual(self.staff_client.post(
+            self.redeem_url(token), self.redemption_payload(), format='json',
+        ).status_code, 201)
+        CustomerCoupon.objects.filter(token=token).update(eligibility_snapshot={'legacy': True})
+        self.assertEqual(self.dashboard().data['coupon_redemption_count'], 0)

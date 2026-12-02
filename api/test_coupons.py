@@ -53,7 +53,8 @@ class CouponFixture:
         )
         self.lot = self.make_lot(self.product, 'L1', Decimal('151.00'))
         self.optional_lot = self.make_lot(self.optional_product, 'L2', Decimal('50.00'))
-        self.recipe = Recipe.objects.create(title='Salad', instructions='Mix', source=Recipe.Source.EDITORIAL)
+        self.recipe = Recipe.objects.create(title='Salad', instructions='Mix', source=Recipe.Source.EDITORIAL,
+                                            is_customer_approved=True)
         RecipeIngredient.objects.create(recipe=self.recipe, product=self.product, ingredient_role='main')
         RecipeIngredient.objects.create(recipe=self.recipe, product=self.optional_product, ingredient_role='optional')
         self.recipe_set = RecipeSet.objects.create(customer=self.customer, branch=self.branch, recipe=self.recipe)
@@ -120,6 +121,27 @@ class CouponFixture:
 class CouponApiTests(CouponFixture, TestCase):
     def setUp(self):
         self.make_fixture()
+
+    def test_new_issue_rejects_recipe_after_approval_revoked_but_retry_is_stable(self):
+        self.recipe.is_customer_approved = False
+        self.recipe.save(update_fields=['is_customer_approved'])
+        self.assertEqual(self.issue().status_code, 409)
+        self.assertFalse(CustomerCoupon.objects.exists())
+        self.recipe.is_customer_approved = True
+        self.recipe.save(update_fields=['is_customer_approved'])
+        token = self.issue().data['token']
+        self.recipe.is_customer_approved = False
+        self.recipe.save(update_fields=['is_customer_approved'])
+        self.assertEqual(self.issue().data['token'], token)
+
+    def test_redemption_confirmation_cannot_precede_issuance(self):
+        token = self.issue().data['token']
+        coupon = CustomerCoupon.objects.get(token=token)
+        earlier = coupon.issued_at - timedelta(seconds=1)
+        response = self.staff_client.post(self.redeem_url(token), self.redemption_payload(verified_at=earlier),
+                                          format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(CouponRedemption.objects.exists())
 
     def test_public_templates_are_active_and_effective_only(self):
         response = APIClient().get(f'/api/v1/branches/{self.branch.pk}/coupon-templates')

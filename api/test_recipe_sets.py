@@ -31,7 +31,8 @@ class RecipeSetApiTests(TestCase):
             chain=self.chain, name='Other', address='Tokyo', store_code='SET-OTHER', partner_type='test',
         )
         self.product = ProductMaster.objects.create(chain=self.chain, name='Carrot', stock_unit='piece')
-        self.recipe = Recipe.objects.create(title='Soup', instructions='Cook', source=Recipe.Source.EDITORIAL)
+        self.recipe = Recipe.objects.create(title='Soup', instructions='Cook', source=Recipe.Source.EDITORIAL,
+                                            is_customer_approved=True)
         RecipeIngredient.objects.create(recipe=self.recipe, product=self.product, ingredient_role='main')
         self.lot = self.make_lot(self.branch, self.product, 'SET-LOT')
 
@@ -64,6 +65,19 @@ class RecipeSetApiTests(TestCase):
         self.assertEqual(item.sale_price_snapshot, Decimal('150.00'))
         self.assertEqual(item.quantity, 2)
         self.assertEqual(response.data['customer_id'], self.customer.pk)
+
+    def test_unapproved_recipe_cannot_be_used_through_direct_id(self):
+        self.recipe.is_customer_approved = False
+        self.recipe.save(update_fields=['is_customer_approved'])
+        self.assertEqual(self.create_request().status_code, 404)
+        self.assertFalse(RecipeSet.objects.exists())
+
+    def test_missing_required_recipe_ingredient_cannot_create_set(self):
+        missing = ProductMaster.objects.create(chain=self.chain, name='Onion', stock_unit='piece')
+        RecipeIngredient.objects.create(recipe=self.recipe, product=missing, required=True,
+                                        ingredient_role='main')
+        self.assertEqual(self.create_request().status_code, 400)
+        self.assertFalse(RecipeSet.objects.exists())
 
     def test_detail_is_owned_and_does_not_expose_other_customers_set(self):
         recipe_set_id = self.create_request().data['id']
