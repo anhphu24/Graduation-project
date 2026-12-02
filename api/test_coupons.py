@@ -274,6 +274,20 @@ class CouponApiTests(CouponFixture, TestCase):
         }, format='json')
         self.assertEqual(response.status_code, 409)
 
+    def test_malformed_selected_item_snapshot_fails_closed(self):
+        token = self.issue().data['token']
+        coupon = CustomerCoupon.objects.get(token=token)
+        snapshot = coupon.eligibility_snapshot
+        snapshot['selected_items'] = [{'recipe_set_item_id': {'bad': 'value'}, 'lot_id': self.lot.pk,
+                                       'product_id': self.product.pk, 'quantity': '2'}]
+        CustomerCoupon.objects.filter(pk=coupon.pk).update(eligibility_snapshot=snapshot)
+        verify = self.staff_client.post(f'/api/v1/branches/{self.branch.pk}/coupons/verify', {
+            'token': token,
+        }, format='json')
+        self.assertEqual(verify.status_code, 409)
+        redeem = self.staff_client.post(self.redeem_url(token), self.redemption_payload(), format='json')
+        self.assertEqual(redeem.status_code, 409)
+
     def test_expired_issued_coupon_cannot_be_verified_or_redeemed(self):
         token = self.issue().data['token']
         CustomerCoupon.objects.filter(token=token).update(

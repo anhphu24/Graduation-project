@@ -41,6 +41,23 @@ def _required_targets(snapshot):
     return targets
 
 
+def _selected_items(snapshot):
+    selected = snapshot.get('selected_items') if isinstance(snapshot, dict) else None
+    if not isinstance(selected, list) or not selected:
+        raise Conflict('Coupon ingredient-set evidence is incomplete.')
+    fields = ('recipe_set_item_id', 'lot_id', 'product_id', 'quantity')
+    if not all(
+        isinstance(entry, dict)
+        and all(type(entry.get(field)) is int and entry[field] > 0 for field in fields)
+        for entry in selected
+    ):
+        raise Conflict('Coupon ingredient-set evidence is incomplete.')
+    by_id = {entry['recipe_set_item_id']: entry for entry in selected}
+    if len(by_id) != len(selected):
+        raise Conflict('Coupon ingredient-set evidence is incomplete.')
+    return by_id
+
+
 def _validate_configured_eligibility(*, selected_items, targets, min_required_items):
     """Apply only requirements explicitly configured on the offer."""
     selected = Counter()
@@ -55,9 +72,14 @@ def _validate_configured_eligibility(*, selected_items, targets, min_required_it
 
 def _same_issued_coupon(existing, recipe_set_id):
     snapshot = existing.eligibility_snapshot
-    return (existing.recipe_set_id == recipe_set_id
-            and isinstance(snapshot, dict) and snapshot.get('version') == 1
-            and isinstance(snapshot.get('selected_items'), list) and bool(snapshot['selected_items']))
+    if existing.recipe_set_id != recipe_set_id:
+        return False
+    try:
+        _required_targets(snapshot)
+        _selected_items(snapshot)
+    except Conflict:
+        return False
+    return True
 
 
 @transaction.atomic
@@ -141,9 +163,7 @@ def verify_coupon(*, staff, token, branch_id):
     if coupon.recipe_set_id is None:
         raise Conflict('This legacy coupon has no confirmed recipe set.')
     _required_targets(coupon.eligibility_snapshot)
-    selected = coupon.eligibility_snapshot.get('selected_items')
-    if not isinstance(selected, list) or not selected:
-        raise Conflict('Coupon ingredient-set evidence is incomplete.')
+    _selected_items(coupon.eligibility_snapshot)
     if CouponRedemption.objects.filter(coupon=coupon).exists():
         raise Conflict('Coupon has already been redeemed.')
     if timezone.now() >= coupon.expires_at:
@@ -195,12 +215,7 @@ def redeem_verified_coupon(*, staff, token, branch_id, payload):
     if coupon.recipe_set_id is None:
         raise Conflict('This legacy coupon has no confirmed recipe set.')
     targets = _required_targets(coupon.eligibility_snapshot)
-    selected_snapshot = coupon.eligibility_snapshot.get('selected_items')
-    if not isinstance(selected_snapshot, list) or not selected_snapshot:
-        raise Conflict('Coupon ingredient-set evidence is incomplete.')
-    selected_by_id = {entry.get('recipe_set_item_id'): entry for entry in selected_snapshot if isinstance(entry, dict)}
-    if len(selected_by_id) != len(selected_snapshot):
-        raise Conflict('Coupon ingredient-set evidence is incomplete.')
+    selected_by_id = _selected_items(coupon.eligibility_snapshot)
     now = timezone.now()
     if now >= coupon.expires_at:
         raise Conflict('Coupon has expired.')
