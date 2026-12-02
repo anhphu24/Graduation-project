@@ -12,7 +12,8 @@ from django.utils import timezone
 
 from catalog.models import ProductImage, ProductMaster, StoreLot
 from accounts.models import Profile
-from coupons.models import AuditLog, CouponRedemption, CouponTargetProduct, CouponTemplate, CustomerCoupon, RedemptionItem
+from coupons.api_services import issue_recipe_set_coupon, redeem_verified_coupon
+from coupons.models import CouponTargetProduct, CouponTemplate, CouponRedemption
 from recipes.models import Recipe, RecipeIngredient, RecipeSet, RecipeSetItem, RecipeStep, SavedRecipe
 from stores.models import Branch, Chain, Membership, TimeSaleWindow
 
@@ -142,45 +143,20 @@ class Command(BaseCommand):
                 defaults={'required_quantity': 1, 'required': True, 'position': position},
             )
         if demo_template.valid_until > now:
-            coupon, _ = CustomerCoupon.objects.get_or_create(
-                template=demo_template, customer=customer,
-                defaults={
-                    'branch': shibuya, 'chain_name': chain.name, 'branch_name': shibuya.name,
-                    'title': demo_template.title, 'terms': demo_template.terms,
-                    'discount_kind': demo_template.discount_kind,
-                    'discount_value': demo_template.discount_value,
-                    'issued_at': now, 'expires_at': demo_template.valid_until,
-                    'recipe_set': recipe_set, 'min_required_items_snapshot': 2,
-                    'eligibility_snapshot': {'product_ids': [product.pk for product in products[:2]]},
-                },
+            coupon, _ = issue_recipe_set_coupon(
+                customer=customer, template_id=demo_template.pk, recipe_set_id=recipe_set.pk,
             )
-            AuditLog.objects.get_or_create(
-                action=AuditLog.Action.ISSUE, actor=customer, branch=shibuya, coupon=coupon,
-                defaults={'details': {'source': 'demo_seed'}},
-            )
-            redemption, _ = CouponRedemption.objects.get_or_create(
-                coupon=coupon,
-                defaults={
-                    'branch': shibuya, 'staff': staff,
-                    'request_key': uuid.uuid5(uuid.NAMESPACE_DNS, 'food-rescue-demo-redemption'),
-                    'redeemed_at': now, 'verified_at': now,
-                    'applied_discount_amount': demo_template.discount_value,
-                },
-            )
-            for item in recipe_set.items.select_related('lot__product'):
-                RedemptionItem.objects.get_or_create(
-                    redemption=redemption, recipe_set_item=item,
-                    defaults={
-                        'verified_quantity': item.quantity,
-                        'confirmed_unit_price': item.lot.sale_price,
-                        'unit_weight_grams_snapshot': item.lot.product.net_weight_grams,
-                        'waste_reduction_eligible_snapshot': bool(
-                            item.lot.waste_reduction_eligible and item.lot.product.net_weight_grams
-                        ),
+            if not CouponRedemption.objects.filter(coupon=coupon).exists():
+                redeem_verified_coupon(
+                    staff=staff, token=coupon.token, branch_id=shibuya.pk,
+                    payload={
+                        'request_key': uuid.uuid5(uuid.NAMESPACE_DNS, 'food-rescue-demo-redemption'),
+                        'verified_at': now, 'applied_discount_amount': demo_template.discount_value,
+                        'items': [
+                            {'recipe_set_item_id': item.pk, 'verified_quantity': item.quantity,
+                             'confirmed_unit_price': item.lot.sale_price}
+                            for item in recipe_set.items.select_related('lot').order_by('pk')
+                        ],
                     },
                 )
-            AuditLog.objects.get_or_create(
-                action=AuditLog.Action.REDEEM, actor=staff, branch=shibuya, coupon=coupon,
-                defaults={'details': {'source': 'demo_seed'}},
-            )
         self.stdout.write(self.style.SUCCESS('Seeded the fictional customer-to-cashier recipe-set flow.'))

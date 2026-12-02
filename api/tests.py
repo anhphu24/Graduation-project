@@ -71,12 +71,13 @@ class AuthFoundationTests(TestCase):
         self.assertEqual(response.data, {'error': {'code': 'INTERNAL_ERROR', 'message': 'Internal server error.'}})
         self.assertNotIn('PRIVATE_MARKER', str(response.data))
 
-    def test_schema_and_docs_expose_only_foundation(self):
+    def test_schema_and_docs_expose_phase30b_domain_routes(self):
         self.assertEqual(self.client.get('/api/schema/').status_code, 302)
         admin_user = User.objects.create_superuser(username='admin@example.test', email='admin@example.test', password='valid-test-password-123')
         self.client.force_login(admin_user)
         schema = self.client.get('/api/schema/')
         self.assertEqual(schema.status_code, 200)
         self.assertIn(b'/api/v1/auth/login', schema.content)
-        self.assertNotIn(b'/api/v1/me/coupons', schema.content)
+        self.assertIn(b'/api/v1/me/coupons', schema.content)
+        self.assertIn(b'/api/v1/me/recipe-sets', schema.content)
         self.assertEqual(self.client.get('/api/docs/').status_code, 200)

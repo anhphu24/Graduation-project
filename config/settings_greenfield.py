@@ -187,7 +187,7 @@ REST_FRAMEWORK = {
 }
 SPECTACULAR_SETTINGS = {
     'TITLE': 'Food Rescue API',
-    'DESCRIPTION': 'Phase 3.1.1 authentication foundation; deferred domain operations are not exposed.',
+    'DESCRIPTION': 'Session authentication, recipe sets, coupon issuance and manual cashier verification.',
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
     'SERVE_PERMISSIONS': ['rest_framework.permissions.AllowAny'],

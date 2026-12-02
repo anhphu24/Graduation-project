@@ -1,6 +1,13 @@
-from rest_framework.exceptions import AuthenticationFailed, NotAuthenticated
+from rest_framework.exceptions import APIException, AuthenticationFailed, NotAuthenticated
 from rest_framework.views import exception_handler
 from rest_framework.response import Response
+
+
+class Conflict(APIException):
+    status_code = 409
+    default_detail = 'The requested operation conflicts with the current state.'
+    default_code = 'conflict'
+
 
 def api_exception_handler(exc, context):
     response = exception_handler(exc, context)

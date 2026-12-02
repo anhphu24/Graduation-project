@@ -1,5 +1,16 @@
 from rest_framework import serializers
 
+
+class ApiErrorDetailSerializer(serializers.Serializer):
+    code = serializers.CharField()
+    message = serializers.CharField()
+    fields = serializers.JSONField(required=False)
+
+
+class ApiErrorSerializer(serializers.Serializer):
+    error = ApiErrorDetailSerializer()
+
+
 class LoginRequestSerializer(serializers.Serializer):
     identifier = serializers.CharField(max_length=254, trim_whitespace=True)
     password = serializers.CharField(write_only=True, trim_whitespace=False, allow_blank=False)

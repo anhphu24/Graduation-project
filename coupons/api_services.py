@@ -1,0 +1,270 @@
+"""Validated voucher operations used only by the recipe-set HTTP API.
+
+The older issue_coupon/redeem_coupon functions remain available for historical
+callers, but cannot produce the purchase evidence required by this API.
+"""
+
+from collections import Counter
+from decimal import Decimal, ROUND_DOWN
+
+from django.db import IntegrityError, transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+
+from api.errors import Conflict
+from accounts.models import Profile
+from recipes.models import RecipeSet
+from stores.models import Branch
+from stores.permissions import can_manage_branch
+
+from .models import (
+    AuditLog, CouponRedemption, CouponTargetProduct, CouponTemplate,
+    CustomerCoupon, RedemptionItem,
+)
+
+
+def _required_targets(snapshot):
+    if not isinstance(snapshot, dict) or snapshot.get('version') != 1:
+        raise Conflict('Coupon eligibility evidence is incomplete.')
+    targets = snapshot.get('targets')
+    if not isinstance(targets, list) or not targets:
+        raise Conflict('Coupon eligibility evidence is incomplete.')
+    if not all(
+        isinstance(target, dict)
+        and type(target.get('product_id')) is int and target['product_id'] > 0
+        and type(target.get('required_quantity')) is int and target['required_quantity'] > 0
+        and isinstance(target.get('required'), bool)
+        for target in targets
+    ):
+        raise Conflict('Coupon eligibility evidence is incomplete.')
+    return targets
+
+
+def _validate_configured_eligibility(*, selected_items, targets, min_required_items):
+    """Apply only requirements explicitly configured on the offer."""
+    selected = Counter()
+    for item in selected_items:
+        selected[item.lot.product_id] += item.quantity
+    for target in targets:
+        if target['required'] and selected[target['product_id']] < target['required_quantity']:
+            raise ValidationError({'items': ['Required coupon products or quantities are missing.']})
+    if min_required_items is not None and sum(selected.values()) < min_required_items:
+        raise ValidationError({'items': ['The configured minimum item quantity is not met.']})
+
+
+def _same_issued_coupon(existing, recipe_set_id):
+    snapshot = existing.eligibility_snapshot
+    return (existing.recipe_set_id == recipe_set_id
+            and isinstance(snapshot, dict) and snapshot.get('version') == 1
+            and isinstance(snapshot.get('selected_items'), list) and bool(snapshot['selected_items']))
+
+
+@transaction.atomic
+def issue_recipe_set_coupon(*, customer, template_id, recipe_set_id):
+    if not customer.is_active or not Profile.objects.filter(user=customer, role='customer').exists():
+        raise PermissionDenied('An active customer account is required.')
+    recipe_set = get_object_or_404(
+        RecipeSet.objects.select_related('branch', 'recipe').prefetch_related(
+            'items__lot__product'), pk=recipe_set_id, customer=customer,
+    )
+    template = get_object_or_404(
+        CouponTemplate.objects.select_for_update().select_related('branch__chain'),
+        pk=template_id,
+    )
+    existing = CustomerCoupon.objects.filter(template=template, customer=customer).first()
+    if existing:
+        if _same_issued_coupon(existing, recipe_set.pk):
+            return existing, False
+        raise Conflict('A coupon for this offer has already been issued to this customer.')
+    if template.branch_id != recipe_set.branch_id:
+        raise Conflict('The offer and recipe set belong to different branches.')
+    if template.recipe_id is not None and template.recipe_id != recipe_set.recipe_id:
+        raise ValidationError({'recipe_set_id': ['The recipe does not match this offer.']})
+    now = timezone.now()
+    if not template.active or not template.valid_from <= now < template.valid_until:
+        raise Conflict('This offer is not currently available.')
+
+    targets = list(CouponTargetProduct.objects.filter(template=template).order_by('position', 'id'))
+    if not targets:
+        raise Conflict('This offer has no configured product eligibility requirements.')
+    target_snapshot = [
+        {'product_id': target.product_id, 'required_quantity': target.required_quantity,
+         'required': target.required} for target in targets
+    ]
+    items = list(recipe_set.items.all())
+    if not items:
+        raise ValidationError({'recipe_set_id': ['Recipe set has no selected products.']})
+    recipe_product_ids = set(recipe_set.recipe.ingredients.values_list('product_id', flat=True))
+    for item in items:
+        if item.lot.branch_id != recipe_set.branch_id or item.lot.product_id not in recipe_product_ids:
+            raise ValidationError({'recipe_set_id': ['A selected lot does not match the recipe or branch.']})
+    _validate_configured_eligibility(
+        selected_items=items, targets=target_snapshot, min_required_items=template.min_required_items,
+    )
+    if not any(item.lot.product_id in {target['product_id'] for target in target_snapshot} for item in items):
+        raise ValidationError({'items': ['No selected product is eligible for this offer.']})
+
+    try:
+        with transaction.atomic():
+            coupon = CustomerCoupon.objects.create(
+                template=template, customer=customer, branch=template.branch,
+                chain_name=template.branch.chain.name, branch_name=template.branch.name,
+                title=template.title, terms=template.terms, discount_kind=template.discount_kind,
+                discount_value=template.discount_value, issued_at=now, expires_at=template.valid_until,
+                recipe_set=recipe_set, min_required_items_snapshot=template.min_required_items,
+                eligibility_snapshot={
+                    'version': 1, 'targets': target_snapshot,
+                    'selected_items': [
+                        {'recipe_set_item_id': item.pk, 'lot_id': item.lot_id,
+                         'product_id': item.lot.product_id, 'quantity': item.quantity}
+                        for item in items
+                    ],
+                },
+            )
+    except IntegrityError:
+        existing = CustomerCoupon.objects.filter(template=template, customer=customer).first()
+        if existing and _same_issued_coupon(existing, recipe_set.pk):
+            return existing, False
+        raise Conflict('A coupon for this offer has already been issued to this customer.') from None
+    AuditLog.objects.create(action=AuditLog.Action.ISSUE, actor=customer, branch=template.branch, coupon=coupon)
+    return coupon, True
+
+
+def verify_coupon(*, staff, token, branch_id):
+    branch = get_object_or_404(Branch, pk=branch_id)
+    if not can_manage_branch(staff, branch):
+        raise NotFound()
+    coupon = get_object_or_404(
+        CustomerCoupon.objects.select_related('recipe_set'), token=token, branch_id=branch_id,
+    )
+    if coupon.recipe_set_id is None:
+        raise Conflict('This legacy coupon has no confirmed recipe set.')
+    _required_targets(coupon.eligibility_snapshot)
+    selected = coupon.eligibility_snapshot.get('selected_items')
+    if not isinstance(selected, list) or not selected:
+        raise Conflict('Coupon ingredient-set evidence is incomplete.')
+    if CouponRedemption.objects.filter(coupon=coupon).exists():
+        raise Conflict('Coupon has already been redeemed.')
+    if timezone.now() >= coupon.expires_at:
+        raise Conflict('Coupon has expired.')
+    return coupon
+
+
+def _same_redemption(existing, payload):
+    if (existing.applied_discount_amount != payload['applied_discount_amount']
+            or existing.verified_at != payload['verified_at']):
+        return False
+    expected = sorted(
+        (line['recipe_set_item_id'], line['verified_quantity'], line['confirmed_unit_price'])
+        for line in payload['items']
+    )
+    actual = sorted(
+        (line.recipe_set_item_id, line.verified_quantity, line.confirmed_unit_price)
+        for line in existing.items.all()
+    )
+    return expected == actual
+
+
+def _calculated_discount(*, coupon, eligible_subtotal):
+    if coupon.discount_kind == CouponTemplate.DiscountKind.YEN:
+        raw = coupon.discount_value
+    elif coupon.discount_kind == CouponTemplate.DiscountKind.PERCENT:
+        raw = eligible_subtotal * coupon.discount_value / Decimal('100')
+    else:
+        raise Conflict('Coupon discount conditions are invalid.')
+    return min(raw, eligible_subtotal).quantize(Decimal('1'), rounding=ROUND_DOWN)
+
+
+@transaction.atomic
+def redeem_verified_coupon(*, staff, token, branch_id, payload):
+    branch = get_object_or_404(Branch, pk=branch_id)
+    if not can_manage_branch(staff, branch):
+        raise NotFound()
+    coupon = get_object_or_404(
+        CustomerCoupon.objects.select_for_update().select_related('branch__chain'),
+        token=token, branch_id=branch_id,
+    )
+    existing = CouponRedemption.objects.filter(coupon=coupon).prefetch_related('items').first()
+    if existing:
+        if existing.request_key == payload['request_key'] and _same_redemption(existing, payload):
+            return existing, False
+        raise Conflict('Coupon has already been redeemed or retry data differs.')
+    if CouponRedemption.objects.filter(request_key=payload['request_key']).exists():
+        raise Conflict('Request key belongs to another redemption.')
+    if coupon.recipe_set_id is None:
+        raise Conflict('This legacy coupon has no confirmed recipe set.')
+    targets = _required_targets(coupon.eligibility_snapshot)
+    selected_snapshot = coupon.eligibility_snapshot.get('selected_items')
+    if not isinstance(selected_snapshot, list) or not selected_snapshot:
+        raise Conflict('Coupon ingredient-set evidence is incomplete.')
+    selected_by_id = {entry.get('recipe_set_item_id'): entry for entry in selected_snapshot if isinstance(entry, dict)}
+    if len(selected_by_id) != len(selected_snapshot):
+        raise Conflict('Coupon ingredient-set evidence is incomplete.')
+    now = timezone.now()
+    if now >= coupon.expires_at:
+        raise Conflict('Coupon has expired.')
+    if payload['verified_at'] > now:
+        raise ValidationError({'verified_at': ['Confirmation time cannot be in the future.']})
+
+    set_items = {
+        item.pk: item for item in coupon.recipe_set.items.select_related('lot__product').all()
+    }
+    submitted = payload['items']
+    if len({line['recipe_set_item_id'] for line in submitted}) != len(submitted):
+        raise ValidationError({'items': ['A purchased item cannot appear twice.']})
+    confirmed = Counter()
+    eligible_subtotal = Decimal('0')
+    eligible_product_ids = {target['product_id'] for target in targets}
+    for line in submitted:
+        item = set_items.get(line['recipe_set_item_id'])
+        if item is None or item.lot.branch_id != branch_id:
+            raise ValidationError({'items': ['Purchased item does not belong to this coupon and branch.']})
+        selected = selected_by_id.get(item.pk)
+        if (selected is None or selected.get('lot_id') != item.lot_id
+                or selected.get('product_id') != item.lot.product_id):
+            raise Conflict('The selected product changed after coupon issuance.')
+        if line['verified_quantity'] > selected.get('quantity', 0):
+            raise ValidationError({'items': ['Purchased quantity exceeds the selected recipe-set quantity.']})
+        confirmed[item.lot.product_id] += line['verified_quantity']
+        if item.lot.product_id in eligible_product_ids:
+            eligible_subtotal += line['verified_quantity'] * line['confirmed_unit_price']
+        if item.lot.waste_reduction_eligible and item.lot.product.net_weight_grams is None:
+            raise Conflict('Weight is missing for a waste-reduction eligible product.')
+    for target in targets:
+        if target['required'] and confirmed[target['product_id']] < target['required_quantity']:
+            raise ValidationError({'items': ['Required purchased products or quantities are missing.']})
+    if (coupon.min_required_items_snapshot is not None
+            and sum(confirmed.values()) < coupon.min_required_items_snapshot):
+        raise ValidationError({'items': ['The configured minimum purchase quantity is not met.']})
+    if eligible_subtotal <= 0:
+        raise ValidationError({'items': ['No eligible purchase amount was confirmed.']})
+    expected_discount = _calculated_discount(coupon=coupon, eligible_subtotal=eligible_subtotal)
+    if payload['applied_discount_amount'] != expected_discount:
+        raise ValidationError({'applied_discount_amount': ['Actual discount does not match the coupon conditions.']})
+
+    try:
+        with transaction.atomic():
+            redemption = CouponRedemption.objects.create(
+                coupon=coupon, branch_id=branch_id, staff=staff,
+                request_key=payload['request_key'], redeemed_at=now,
+                verified_at=payload['verified_at'],
+                applied_discount_amount=payload['applied_discount_amount'],
+                co2_factor_snapshot=coupon.branch.chain.co2_factor_kg_per_kg,
+            )
+    except IntegrityError:
+        raise Conflict('Coupon or request key has already been redeemed.') from None
+    for line in submitted:
+        item = set_items[line['recipe_set_item_id']]
+        RedemptionItem.objects.create(
+            redemption=redemption, recipe_set_item=item,
+            verified_quantity=line['verified_quantity'],
+            confirmed_unit_price=line['confirmed_unit_price'],
+            unit_weight_grams_snapshot=item.lot.product.net_weight_grams,
+            waste_reduction_eligible_snapshot=item.lot.waste_reduction_eligible,
+        )
+    AuditLog.objects.create(
+        action=AuditLog.Action.REDEEM, actor=staff, branch_id=branch_id, coupon=coupon,
+        details={'redemption_id': redemption.pk},
+    )
+    return redemption, True
