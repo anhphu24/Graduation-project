@@ -9,9 +9,11 @@ Food Rescue は、食品ロスの削減を目的とする卒業制作です。�
 - アカウント、店舗・スタッフ権限、商品・在庫ロット、レシピ・食材セット、クーポンのデータモデル
 - Django Admin、既存のクーポン発行・利用記録サービス、重複利用を防ぐデータベース制約とトランザクション
 - セッション認証の基盤 API：`GET /api/v1/auth/csrf`、`POST /api/v1/auth/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`
+- 食材セットの登録・取得、公開中のクーポン条件と利用者自身のクーポンの取得・発行 API
+- 店舗スタッフ向けのクーポン照合と、確認した購入商品・数量・税込販売価格に基づく利用記録 API
 - 開発環境用 OpenAPI スキーマ `/api/schema/` と Swagger UI `/api/docs/`
 
-クーポン利用時の購入対象はレジ担当者が手動で確認する設計です。POS 連携、オンライン決済、注文・予約機能は対象外です。**現時点では、商品・在庫・レシピ・クーポンの REST API と React 画面との接続はありません。** フロントエンドのサンプル動作を、バックエンドで確定した業務規則として扱わないでください。
+クーポン利用時の購入対象はレジ担当者が手動で確認します。対象商品と必要数量はクーポン条件から判定し、割引額は発行時の条件と確認済みの税込販売価格から円単位で計算します。発行時に在庫を確保・減算しません。POS 連携、オンライン決済、注文・予約機能は対象外です。**React 画面はまだ API に接続されていません。** 商品・在庫・レシピの一覧や店舗管理、ダッシュボード集計など、[API 契約](docs/API_CONTRACT.md)に記載した未公開の操作を既存機能と混同しないでください。
 
 ## 使用技術
 
@@ -35,7 +37,7 @@ stores/               チェーン、店舗、スタッフ権限・設定
 catalog/              商品マスター、画像、店舗別在庫ロット
 recipes/              レシピ、食材セット、手順、保存済みレシピ
 coupons/              クーポン、対象商品、レジ確認・利用記録
-api/                  セッション認証、共通権限、エラー形式、API テスト
+api/                  セッション認証、食材セット・クーポン API、共通権限・テスト
 config/               Django 設定、URL、ASGI、WSGI
 docs/                 業務要件、API 契約、データベース・学術設計書
 scripts/              データベース確認と CI 用スクリプト
@@ -96,7 +98,7 @@ $env:FOOD_RESCUE_PG_USER = 'food_rescue_dev'
 .\.venv\Scripts\python.exe manage.py check
 .\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
 .\.venv\Scripts\python.exe manage.py showmigrations
-.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests --keepdb
+.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests api.test_recipe_sets api.test_coupons --keepdb
 .\.venv\Scripts\python.exe manage.py spectacular --validate --fail-on-warn --file NUL
 ```
 
@@ -104,9 +106,9 @@ PostgreSQL のテストデータベースを初めて作成するために、ロ
 
 ## 設計書・関連リポジトリ
 
-- [業務要件](docs/BUSINESS_REQUIREMENTS.md)：未確定の判断事項 O-01～O-11 を含む
+- [業務要件](docs/BUSINESS_REQUIREMENTS.md)：確定した O-01・O-02 と、継続検討中の O-03～O-11 を区別
 - [データベース資料](docs/database/README.md)と[テーブル設計書](docs/テーブル設計書/26_テーブル設計書.xlsx)
-- [API 契約](docs/API_CONTRACT.md)：認証基盤以外のエンドポイントは設計段階
+- [API 契約](docs/API_CONTRACT.md)：公開済みの認証・食材セット・クーポン API と、後続段階の設計を区別
 - [シーケンス図](docs/シーケンス図/24_シーケンス図.xlsx)、[クラス図](docs/クラス図/25_クラス図.xlsx)、[ユースケース記述・テスト仕様書](docs/ユースケース記述テスト仕様書/07_ユースケース記述テスト仕様書.xlsx)
 - [Food Rescue フロントエンド](https://github.com/anhphu24/food-rescue-frontend)
 

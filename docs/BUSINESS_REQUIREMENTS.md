@@ -1,6 +1,6 @@
 # Food Rescue — yêu cầu nghiệp vụ dự thảo (Phase 2.7.1)
 
-**Trạng thái:** DRAFT. Phase 2.7.2 **DEFERRED** theo quyết định Project Owner, không phải FAILED. **Ngày rà soát:** 2026-11-25. Tài liệu này mô tả hướng sản phẩm và khoảng cách với mã hiện tại; các giá trị, điều kiện và API gắn nhãn *đang chạy trong demo* hoặc *đề xuất* không phải quy tắc đã được duyệt. O-01–O-11 vẫn mở để nhóm dự án quyết định sau MVP. Không có thay đổi ứng dụng, schema hay migration trong phase phân tích.
+**Trạng thái:** DRAFT. Phase 2.7.2 **DEFERRED** theo quyết định Project Owner, không phải FAILED. **Ngày rà soát:** 2026-12-02. Tài liệu này mô tả hướng sản phẩm và khoảng cách với mã hiện tại; các giá trị, điều kiện và API gắn nhãn *đang chạy trong demo* hoặc *đề xuất* không phải quy tắc đã được duyệt. Project Owner đã chốt O-01 và O-02 cho Phase 3.0B; O-03–O-11 vẫn cần nhóm dự án quyết định.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -20,10 +20,10 @@ Mục tiêu kinh doanh định lượng (tỷ lệ giảm lãng phí, tỷ lệ 
 | Vai trò | Trách nhiệm trong hướng sản phẩm | Tình trạng hiện tại |
 |---|---|---|
 | Khách hàng | Xem cửa hàng/sản phẩm, công thức, bộ nguyên liệu, coupon; tự lấy hàng và trình coupon tại quầy | C01–C10 là demo; C10 đăng nhập giả lập, chưa nối Django |
-| Nhân viên cửa hàng/thu ngân | Quản lý sản phẩm/lô theo quyền, đối chiếu coupon và hiện vật, ghi nhận dùng coupon | S01–S06 là demo; backend có `Membership` và service redemption nhưng chưa có API |
+| Nhân viên cửa hàng/thu ngân | Quản lý sản phẩm/lô theo quyền, đối chiếu coupon và hiện vật, ghi nhận dùng coupon | S01–S06 vẫn dùng dữ liệu trình duyệt; backend có API X1/X2 cho đối chiếu và ghi nhận coupon, chưa có API quản lý sản phẩm/lô |
 | Quản lý chuỗi/cửa hàng | Quản lý phạm vi cửa hàng, catalog, chiến dịch và nhân viên theo quyền được cấp | `Membership` có phạm vi chain/branch; phân cấp thao tác chi tiết chưa chốt |
 | Django Admin | Quản trị dữ liệu backend trong môi trường được cấp quyền | Đang có `/admin/`; không phải giao diện khách/thu ngân |
-| Hệ thống gợi ý AI, POS | Nguồn gợi ý hoặc hệ thống xác nhận giao dịch nếu được duyệt sau này | Chưa tích hợp; mọi trạng thái “AI/POS online” trong demo không chứng minh kết nối thật |
+| Hệ thống gợi ý AI | Nguồn gợi ý công thức khi được xác định | Chưa tích hợp; nhãn “AI online” trong demo không chứng minh kết nối thật. POS không thuộc phạm vi tốt nghiệp |
 
 **Ranh giới quyền:** frontend có thể hiển thị vai trò nhưng không được là nguồn quyết định quyền. Backend hiện kiểm tra `Membership` khi redeem; hợp đồng quyền cho các thao tác tương lai phải được chốt riêng.
 
@@ -52,14 +52,14 @@ C01–C03 tìm cửa hàng/sản phẩm từ mock; C04 có thẻ công thức t�
 
 - **Luồng chính dự kiến:** nhân viên được cấp quyền chọn branch, xem catalog, đăng ký/sửa lô hàng, giá bán và tình trạng hàng; quản lý chương trình coupon khi chính sách được duyệt.
 - **Điểm cần kiểm tra:** phạm vi chain/branch, ai được sửa catalog dùng chung, thời điểm giá có hiệu lực, số lượng vật lý, ngày hết hạn, xử lý lô hết hàng và thay đổi sau khi coupon đã cấp.
-- **Hiện trạng:** S02/S02-B tạo ProductMaster mock; S03 quản lý StoreLot mock và có thao tác giảm hàng loạt 50%; S04 tạo campaign mock với giới hạn/ngày và giả lập đồng bộ POS; S06 hiển thị cấu hình POS/nhân viên mock. Các số và thao tác này **chưa** là quy tắc sản xuất. Backend có `ProductMaster`, `StoreLot`, `Membership`, `CouponTemplate`, nhưng chưa có API hay đầy đủ trường/luồng của màn hình.
+- **Hiện trạng:** S02/S02-B tạo ProductMaster mock; S03 quản lý StoreLot mock và có thao tác giảm hàng loạt 50%; S04 tạo campaign mock với giới hạn/ngày và giả lập đồng bộ POS; S06 hiển thị cấu hình POS/nhân viên mock. Các số và thao tác này **chưa** là quy tắc sản phẩm. Backend có `ProductMaster`, `StoreLot`, `Membership`, `CouponTemplate` và API đọc coupon công khai; API quản lý sản phẩm/lô/chiến dịch chưa có.
 
 ### UC-S02 — Xác minh coupon tại quầy
 
 - **Điều kiện trước dự kiến:** nhân viên đã xác thực, có quyền với branch, khách trình mã coupon, có sản phẩm thực tế để đối chiếu.
 - **Luồng chính:** (1) tra mã; (2) xem trạng thái, cửa hàng áp dụng và điều khoản; (3) xác nhận hiện vật theo quy trình được phê duyệt; (4) xác nhận dùng coupon; (5) nhận kết quả hoặc lỗi rõ ràng.
-- **Ngoại lệ:** mã không tồn tại, sai cửa hàng, hết hạn, đã dùng, thiếu hàng, yêu cầu lặp, lỗi mạng/POS. Quy trình chiết khấu trên POS và việc ghi nhận thất bại ở bước nào vẫn mở.
-- **Hiện trạng:** S05 kiểm tra token/cửa hàng/thời hạn/trạng thái và các ô hiện vật trong mock. Backend `redeem_coupon` có khóa hàng, `request_key`, quyền `Membership`, kiểm tra branch/hết hạn/dùng lại; **không** nhận bằng chứng kiểm tra từng món và **không** kết nối POS hay tính số tiền thanh toán.
+- **Ngoại lệ:** mã không tồn tại, sai cửa hàng, hết hạn, đã dùng, thiếu hàng, yêu cầu lặp và lỗi mạng. Quy trình hoàn tác khi xác nhận nhầm vẫn mở.
+- **Hiện trạng:** S05 vẫn kiểm tra trong mock trình duyệt. Backend có X1 để tra cứu chỉ đọc và X2 để ghi sản phẩm/số lượng/giá đã xác nhận, tự tính giảm giá và chống dùng lặp. Dịch vụ `redeem_coupon` cũ vẫn tồn tại cho tương thích nhưng không được nối với X2. Không có POS integration.
 
 ## 5. Vòng đời recipe set và coupon
 
@@ -127,29 +127,29 @@ C01–C03 tìm cửa hàng/sản phẩm từ mock; C04 có thẻ công thức t�
 | Store catalog/lot/campaign management | Các thao tác S02–S04/S06 | Quyền, phê duyệt, kiểm toán, đồng bộ bên ngoài |
 | Cashier verify/redeem | Tra mã và ghi nhận dùng một lần | Kiểm tra hiện vật, idempotency, lỗi POS, hoàn tác |
 
-Chỉ dành namespace `/api/` cho giai đoạn sau; không xác lập URI, payload hoặc hành vi lỗi cho đến khi các quyết định phụ thuộc được duyệt. Không có API hiện tại trong `config/urls_greenfield.py`.
+Hợp đồng URI, payload và lỗi của các API hiện có nằm trong [API_CONTRACT.md](API_CONTRACT.md). Các nghiệp vụ còn phụ thuộc quyết định chưa duyệt không được coi là chức năng đang cung cấp.
 
-## 8. Yêu cầu còn mở cần nhóm dự án phê duyệt
+## 8. Quyết định nghiệp vụ O-01–O-11
 
 | ID | Câu hỏi cần quyết định | Lý do ảnh hưởng |
 |---|---|---|
-| O-01 | Bộ công thức gồm tối thiểu/đúng bao nhiêu món? Món chính và món đề xuất có bắt buộc không? Có thay thế được không? | Eligibility, RecipeSet, UI C05–C06 |
-| O-02 | Coupon là số tiền cố định hay phần trăm; tính trên món nào, trước/sau giảm giá tại kệ và thuế; quy tắc làm tròn? | Giá hiển thị, schema, thu ngân/POS |
+| O-01 | **Đã chốt:** coupon yêu cầu đủ mọi sản phẩm và số lượng được đánh dấu bắt buộc trong mẫu; món tùy chọn không bị ép chọn. Không ấn định số món cố định. Kiểm tra khi phát hành và đối chiếu lại hàng mua tại quầy. | Eligibility, RecipeSet, UI C05–C06, S05 |
+| O-02 | **Đã chốt:** tính mức giảm trên số lượng và giá bán đã gồm thuế của sản phẩm đủ điều kiện do thu ngân xác nhận; dùng điều khoản đã lưu khi cấp coupon. Hỗ trợ giảm số tiền cố định hoặc phần trăm, dùng Decimal, làm tròn xuống yên nguyên và không vượt tổng giá trị hàng đủ điều kiện. Số tiền áp dụng phải bằng số hệ thống tính. | Giá hiển thị, coupon snapshot, đối chiếu tại quầy |
 | O-03 | Một khách được lấy bao nhiêu coupon cho một ưu đãi/bộ/ngày? Coupon có gắn cứng với RecipeSet không? | Unique constraint hiện có, phát hành idempotent |
 | O-04 | Thời hạn coupon, cửa hàng áp dụng, hủy/đổi cửa hàng, hết hàng và điều kiện dùng lại là gì? | Backend snapshot, S05 và trạng thái C07–C08 |
 | O-05 | RecipeSet được lưu lúc nào; có cần đăng nhập để xem/tạo/lấy coupon? | Auth, dữ liệu khách, API và model |
 | O-06 | Nguồn AI recipe, cách kiểm duyệt, thông tin dinh dưỡng/CO₂ và fallback khi không gợi ý được? | C04, `Recipe.source`, độ tin cậy nội dung |
-| O-07 | Thu ngân xác nhận từng món bằng mắt hay quét JAN? Ai chịu trách nhiệm khi sai/thiếu món? | S05, audit, quyền và chống gian lận |
-| O-08 | POS có tích hợp không; nếu có, hệ thống nào quyết định số tiền, thời điểm ghi USED, lỗi mạng, hoàn tác và đối soát? | Tính đúng giao dịch, endpoint redeem, yêu cầu vận hành |
+| O-07 | **Đã chốt một phần:** thu ngân đối chiếu thủ công sản phẩm khách mua; trách nhiệm khi sai/thiếu món và quy trình ngoại lệ vẫn cần quyết định. | S05, audit, quyền và chống gian lận |
+| O-08 | **Đã chốt một phần:** không tích hợp POS trong phạm vi tốt nghiệp; thời điểm xác nhận, xử lý lỗi mạng, hoàn tác và đối soát ngoại lệ vẫn cần quyết định. | Tính đúng giao dịch, endpoint redeem, yêu cầu vận hành |
 | O-09 | Có cho đăng ký ProductMaster không có JAN không; ai sửa catalog dùng chung và ai duyệt campaign? | S02/S02-B/S04, model và Membership |
 | O-10 | Dữ liệu tồn kho là tham khảo hay thời gian thực; cập nhật từ đâu, xử lý lô hết hàng/đổi giá thế nào? | C02/C05, StoreLot, coupon đã cấp |
 | O-11 | Có giữ tính năng mock như giới hạn coupon/ngày, giảm đồng loạt 50%, cấp bậc/điểm thưởng, bản đồ và chỉ số CO₂ trong sản phẩm thật không? | Tránh đưa demo thành nghiệp vụ chưa duyệt |
 
 ## 9. Lộ trình MVP tạm thời và điểm dừng nghiệp vụ
 
-Project Owner cho phép tiếp tục phát triển kỹ thuật trước khi nhóm dự án chốt O-01–O-11. **Giả định tạm thời cho MVP** là dùng dữ liệu và hành vi hiện có làm baseline kỹ thuật để nối luồng khám phá sản phẩm → công thức → bộ nguyên liệu → coupon → xác minh tại quầy. Những con số và quy tắc trong frontend mock hoặc backend hiện tại chỉ là hành vi thực thi tạm thời, **không** phải chính sách sản phẩm được phê duyệt. Không thêm mặc định cho điều kiện coupon, tính giảm giá, giữ tồn kho hay POS. Mọi quy tắc còn mở cần được đặt ở lớp nghiệp vụ/hợp đồng riêng, có thể sửa và kiểm thử mà không phải dựng lại toàn hệ thống.
+Project Owner cho phép tiếp tục phát triển kỹ thuật trước khi nhóm dự án chốt O-03–O-11. Quy tắc O-01/O-02 ở trên được áp dụng cho API mới; các con số cố định trong frontend mock hoặc hành vi dịch vụ coupon cũ không phải chính sách sản phẩm được phê duyệt. Những quy tắc còn mở cần nằm ở lớp nghiệp vụ/hợp đồng riêng và có kiểm thử.
 
-Thứ tự công việc: (1) tách frontend/backend thành hai repository hiện có và thiết lập VS Code multi-root; (2) thiết kế database và API trên baseline hiện có; (3) triển khai Django REST Framework và Swagger/OpenAPI; (4) tích hợp frontend/backend và kiểm thử end-to-end; (5) xin quyết định O-01–O-11 để tinh chỉnh nghiệp vụ; (6) chuẩn bị phát hành. Thiết kế schema/API phải ghi rõ phụ thuộc vào quyết định còn mở, tránh biến dữ liệu demo thành chính sách âm thầm.
+Sau Phase 3.0B, công việc tiếp theo là hoàn thiện API danh mục/công thức và chỉ số cửa hàng, kết nối frontend/backend, kiểm thử end-to-end, rồi xin quyết định O-03–O-11 để tinh chỉnh nghiệp vụ trước khi phát hành. Thiết kế API vẫn ghi rõ các phụ thuộc chưa được duyệt, tránh biến dữ liệu trình duyệt thành chính sách mặc định.
 
 **Bất biến không được hoãn:** xác thực, phân quyền server-side, toàn vẹn dữ liệu, transaction/idempotency và chống dùng coupon lặp. Việc lấy coupon không giữ hoặc trừ hàng; không khôi phục order/reservation/pickup. Không được tuyên bố luồng mua thật, POS hay AI thật đã hoạt động khi chỉ có mock.
 
