@@ -1,6 +1,6 @@
 # Food Rescue — yêu cầu nghiệp vụ dự thảo (Phase 2.7.1)
 
-**Trạng thái:** DRAFT. Phase 2.7.2 **DEFERRED** theo quyết định Project Owner, không phải FAILED. **Ngày rà soát:** 2026-12-02. Tài liệu này mô tả hướng sản phẩm và khoảng cách với mã hiện tại; các giá trị, điều kiện và API gắn nhãn *đang chạy trong demo* hoặc *đề xuất* không phải quy tắc đã được duyệt. Project Owner đã chốt O-01 và O-02 cho Phase 3.0B; O-03–O-11 vẫn cần nhóm dự án quyết định.
+**Trạng thái:** Yêu cầu nghiệp vụ đang được đồng bộ với Phase 3.1; thảo luận Phase 2.7.2 **DEFERRED**, không phải FAILED. **Ngày rà soát:** 2026-12-02. React vẫn dùng dữ liệu mock và chưa nối REST API. Project Owner đã chốt O-01, O-02, ma trận quyền O-09, việc chỉ công khai recipe đã duyệt và cách tính dashboard từ xác nhận của thu ngân. Những phần còn mở được ghi theo đúng ID bên dưới; hành vi mock không phải chính sách sản phẩm.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -9,7 +9,7 @@
 - Giảm lãng phí thực phẩm bằng cách giúp khách khám phá nguyên liệu tại cửa hàng, chọn công thức/bộ nguyên liệu và sử dụng coupon giảm giá khi mua tại quầy.
 - Luồng mục tiêu: **khám phá sản phẩm → gợi ý công thức → bộ nguyên liệu theo công thức → coupon → xác minh tại quầy**.
 - Lấy coupon **không** đặt chỗ, giữ hàng, trừ tồn kho hoặc tạo đơn hàng. Khách tự lấy hàng tại cửa hàng; không có đặt trước, nhận hàng theo đơn, giao hàng hoặc thanh toán trực tuyến trong phạm vi hiện tại.
-- Giữ giao diện tiếng Nhật 17 màn hình đã duyệt. React và Django hiện tách biệt về runtime: React dùng mock trong `localStorage`; Django chỉ có Admin và các service/model PostgreSQL. REST API là công việc tương lai.
+- Giữ giao diện tiếng Nhật 17 màn hình đã duyệt. React và Django hiện tách biệt về runtime: React dùng mock trong `localStorage`; Django có các API `/api/v1/` dùng PostgreSQL, nhưng frontend chưa tích hợp.
 
 ### Chưa được xác nhận
 
@@ -20,12 +20,12 @@ Mục tiêu kinh doanh định lượng (tỷ lệ giảm lãng phí, tỷ lệ 
 | Vai trò | Trách nhiệm trong hướng sản phẩm | Tình trạng hiện tại |
 |---|---|---|
 | Khách hàng | Xem cửa hàng/sản phẩm, công thức, bộ nguyên liệu, coupon; tự lấy hàng và trình coupon tại quầy | C01–C10 là demo; C10 đăng nhập giả lập, chưa nối Django |
-| Nhân viên cửa hàng/thu ngân | Quản lý sản phẩm/lô theo quyền, đối chiếu coupon và hiện vật, ghi nhận dùng coupon | S01–S06 vẫn dùng dữ liệu trình duyệt; backend có API X1/X2 cho đối chiếu và ghi nhận coupon, chưa có API quản lý sản phẩm/lô |
-| Quản lý chuỗi/cửa hàng | Quản lý phạm vi cửa hàng, catalog, chiến dịch và nhân viên theo quyền được cấp | `Membership` có phạm vi chain/branch; phân cấp thao tác chi tiết chưa chốt |
+| Nhân viên cửa hàng/thu ngân | Đọc dữ liệu cửa hàng được cấp quyền, đối chiếu coupon và hiện vật, ghi nhận dùng coupon | S01–S06 vẫn dùng dữ liệu trình duyệt; backend có API đọc thông tin, dashboard và X1/X2 cho thu ngân |
+| Quản lý chuỗi/cửa hàng | Quản lý cửa hàng, catalog, tồn kho, chiến dịch và nhân viên theo quyền được cấp | Backend dùng `Membership.permission_role` và phạm vi chain/branch theo O-09 đã chốt |
 | Django Admin | Quản trị dữ liệu backend trong môi trường được cấp quyền | Đang có `/admin/`; không phải giao diện khách/thu ngân |
 | Hệ thống gợi ý AI | Nguồn gợi ý công thức khi được xác định | Chưa tích hợp; nhãn “AI online” trong demo không chứng minh kết nối thật. POS không thuộc phạm vi tốt nghiệp |
 
-**Ranh giới quyền:** frontend có thể hiển thị vai trò nhưng không được là nguồn quyết định quyền. Backend hiện kiểm tra `Membership` khi redeem; hợp đồng quyền cho các thao tác tương lai phải được chốt riêng.
+**Ranh giới quyền:** frontend có thể hiển thị vai trò nhưng không được là nguồn quyết định quyền. Backend kiểm tra `Membership` còn hiệu lực theo phạm vi chain/branch cho thao tác quản lý và dùng coupon; vai trò cũ bị thiếu không có quyền quản lý.
 
 ## 3. Luồng khách hàng
 
@@ -52,7 +52,7 @@ C01–C03 tìm cửa hàng/sản phẩm từ mock; C04 có thẻ công thức t�
 
 - **Luồng chính dự kiến:** nhân viên được cấp quyền chọn branch, xem catalog, đăng ký/sửa lô hàng, giá bán và tình trạng hàng; quản lý chương trình coupon khi chính sách được duyệt.
 - **Điểm cần kiểm tra:** phạm vi chain/branch, ai được sửa catalog dùng chung, thời điểm giá có hiệu lực, số lượng vật lý, ngày hết hạn, xử lý lô hết hàng và thay đổi sau khi coupon đã cấp.
-- **Hiện trạng:** S02/S02-B tạo ProductMaster mock; S03 quản lý StoreLot mock và có thao tác giảm hàng loạt 50%; S04 tạo campaign mock với giới hạn/ngày và giả lập đồng bộ POS; S06 hiển thị cấu hình POS/nhân viên mock. Các số và thao tác này **chưa** là quy tắc sản phẩm. Backend có `ProductMaster`, `StoreLot`, `Membership`, `CouponTemplate` và API đọc coupon công khai; API quản lý sản phẩm/lô/chiến dịch chưa có.
+- **Hiện trạng:** S02/S02-B, S03, S04 và S06 vẫn sử dụng trạng thái mock. Backend có API quản lý ProductMaster, StoreLot, Membership và CouponTemplate với quyền O-09. Giảm đồng loạt 50%, giới hạn coupon/ngày và trạng thái đồng bộ POS hiển thị trong mock không được áp dụng làm quy tắc backend.
 
 ### UC-S02 — Xác minh coupon tại quầy
 
@@ -65,9 +65,9 @@ C01–C03 tìm cửa hàng/sản phẩm từ mock; C04 có thẻ công thức t�
 
 | Giai đoạn | Hiện có | Quyết định còn thiếu |
 |---|---|---|
-| Gợi ý công thức | Frontend hiển thị mock; backend `Recipe.source` có `ai`/`editorial` nhưng chưa có service sinh AI | Nguồn công thức, kiểm duyệt, độ mới và cách đối chiếu với sản phẩm thực tế |
+| Gợi ý công thức | Frontend hiển thị mock; backend đọc recipe `ai`/`editorial` đã được duyệt và so nguyên liệu bắt buộc với lô còn hàng tại branch; không sinh AI mới | Quy trình tạo/kiểm duyệt nội dung và lựa chọn nhà cung cấp AI tương lai |
 | Chọn bộ nguyên liệu | Frontend giữ lựa chọn tạm; backend `RecipeSet` + `RecipeSetItem` lưu customer/branch/recipe/lot/quantity, không giữ hàng | Khi nào tạo RecipeSet, món bắt buộc/tùy chọn, thay thế món, snapshot giá và xử lý lô hết hàng |
-| Tạo ưu đãi | Frontend `StoreCouponCampaign` mock; backend `CouponTemplate` theo branch/giá trị/khoảng hiệu lực | Quan hệ campaign/template với recipe set và sản phẩm; quyền duyệt/phát hành |
+| Tạo ưu đãi | Frontend `StoreCouponCampaign` mock; backend cho manager/editor lập nháp, cập nhật và công bố `CouponTemplate` theo branch và sản phẩm đích | Chính sách phê duyệt riêng nếu nhóm dự án yêu cầu ngoài ma trận quyền O-09 |
 | Lấy coupon | Frontend tạo mã `FR-2025-...` ngẫu nhiên trong `localStorage`; backend cấp UUID, một coupon trên mỗi customer/template | Điều kiện nhận, số lần nhận, khách vãng lai, định dạng mã/barcode, thời hạn và hủy coupon |
 | Xem coupon | Frontend `ACQUIRED/USED/EXPIRED`; backend lưu coupon đã cấp bất biến và bản ghi redemption riêng | Cách tính/trả trạng thái cho API, timezone, dữ liệu nào khách được xem |
 | Dùng coupon | Frontend đánh dấu `USED` trong trình duyệt; backend ghi `CouponRedemption` một lần trong transaction và AuditLog | Xác nhận hiện vật, POS/thu ngân, điều kiện thiếu hàng, trạng thái giao dịch lỗi và hoàn tác |
@@ -83,11 +83,14 @@ C01–C03 tìm cửa hàng/sản phẩm từ mock; C04 có thẻ công thức t�
 | BR-01 | Giá trị sản phẩm là khuyến khích mua nguyên liệu theo công thức bằng coupon để giảm lãng phí | Luồng khách cho phép đi từ sản phẩm tới công thức, bộ nguyên liệu và coupon, không chuyển sang đặt hàng |
 | BR-02 | Lấy coupon không giữ/trừ tồn kho và không tạo order/reservation/pickup | Trước/sau thao tác lấy coupon: lượng hàng không đổi, không có bản ghi giữ hàng/đơn hàng |
 | BR-03 | Khách tự chọn hàng tại cửa hàng và trình coupon tại quầy | UI/API mô tả rõ đây là mua tại cửa hàng; không có checkout online |
-| BR-04 | React và Django hiện chưa kết nối | Không trình bày kết quả demo như xác nhận từ PostgreSQL hoặc POS |
+| BR-04 | React và Django hiện chưa kết nối | Backend API đọc/ghi PostgreSQL tồn tại; kết quả mock của React chưa phải xác nhận từ PostgreSQL hoặc POS |
+| BR-05 | Manager quản lý cửa hàng, nhân viên, sản phẩm, tồn kho và chiến dịch; editor chỉ quản lý sản phẩm, tồn kho và chiến dịch; staff đọc thông tin thuộc phạm vi và xác minh/dùng coupon tại quầy | Backend từ chối vai trò không đủ quyền, khác branch/chain và Membership cũ thiếu role; ProductMaster dùng chung yêu cầu quyền chain-level |
+| BR-06 | Chỉ hiển thị công thức `editorial` hoặc `ai` đã được duyệt và đầy đủ; gợi ý theo nguyên liệu còn hàng ở branch | R1/R2/R3 không lộ recipe chưa duyệt; nút refresh khi tích hợp chỉ đọc/làm mới dữ liệu đã lưu, chưa sinh AI mới |
+| BR-07 | Chỉ tính KPI cửa hàng từ lần thu ngân đã xác nhận đủ hàng mua/giá/giảm giá; CO₂ dùng hệ số lưu tại lần xác nhận | Không đếm coupon mới cấp, record cũ thiếu dữ liệu hoặc lần dùng lặp; trả CO₂ unavailable nếu thiếu hệ số |
 
 ### Hành vi kỹ thuật hiện có, **chưa mặc nhiên là chính sách kinh doanh đã duyệt**
 
-- Backend: coupon một lần cho mỗi cặp customer/template; snapshot điều khoản bất biến; một `CouponRedemption` cho mỗi coupon; branch/staff Membership; kiểm tra hạn; request key và transaction chống dùng lặp. Cần PM xác nhận chính sách này trước khi công bố cho khách.
+- Backend: coupon một lần cho mỗi cặp customer/template; snapshot điều khoản bất biến; một `CouponRedemption` cho mỗi coupon; branch/staff Membership; kiểm tra hạn; request key và transaction chống dùng lặp. Quy tắc số lần nhận theo O-03 vẫn cần xác nhận trước khi công bố như chính sách cuối cùng.
 - Frontend: ngưỡng 3 món, giảm ¥100, nhãn hạn “hôm nay”, giới hạn theo ngày, giảm lô hàng loạt 50%, giá/thuế làm tròn trong JS, mã `FR-2025-...`, trạng thái POS và mô phỏng quét/đồng bộ. Đây là dữ liệu/quy trình demo; không được dùng làm thông số API mặc định.
 - Backend cho JAN trống và kiểm tra định dạng 8/13 chữ số; frontend hiện yêu cầu JAN hợp lệ theo check digit khi tạo sản phẩm. Cần quyết định chính sách đăng ký hàng không có JAN và mức xác thực mã.
 
@@ -99,23 +102,23 @@ C01–C03 tìm cửa hàng/sản phẩm từ mock; C04 có thẻ công thức t�
 |---|---|---|
 | Đặt/nhận hàng | Khách đặt trước, tạo order, giữ tồn kho, lấy hàng theo đơn | **Bỏ khỏi phạm vi mới.** App `reservations` và model Order đã được gỡ khỏi runtime; không khôi phục |
 | Catalog, lô, tồn kho | Có thể dùng để kiểm tra khả năng đặt chỗ | **Giữ, cần điều chỉnh hợp đồng dữ liệu.** Hiển thị và quản lý hàng thực tế; coupon không trừ tồn kho |
-| Công thức/AI | Không phải trung tâm của order | **Giữ và làm rõ.** C04 là mock; backend mới có dữ liệu Recipe, chưa có thuật toán AI |
-| Recipe set | Thay cho giỏ/order? | **Giữ khái niệm, cần định nghĩa.** Backend đã có RecipeSet/Item nhưng thời điểm tạo và liên kết coupon chưa rõ |
+| Công thức/AI | Không phải trung tâm của order | **Giữ và làm rõ.** C04 còn mock; backend cung cấp recipe đã duyệt từ PostgreSQL và không tự sinh nội dung AI mới |
+| Recipe set | Thay cho giỏ/order? | **Giữ.** Backend tạo RecipeSet/Item do khách sở hữu, gắn branch/recipe và coupon; không đặt hàng hoặc giữ tồn kho |
 | Coupon | Có thể từng gắn với order | **Giữ, cần chốt điều kiện và quan hệ recipe set.** Backend có service phát hành/dùng một lần; frontend demo khác định dạng mã và điều kiện |
-| Thu ngân/POS | Có thể phục vụ hoàn tất pickup/order | **Giữ xác minh coupon tại quầy; POS là yêu cầu mở.** Không coi banner “online/đồng bộ” trong mock là kết nối thật |
-| Auth, quyền, audit | Có thể tái dùng | **Giữ.** Backend auth/Membership/AuditLog là nền tảng; cần hợp đồng API và phân vai cụ thể |
+| Thu ngân/POS | Có thể phục vụ hoàn tất pickup/order | **Giữ xác minh coupon thủ công tại quầy; không tích hợp POS trong phạm vi tốt nghiệp.** Không coi banner “online/đồng bộ” trong mock là kết nối thật |
+| Auth, quyền, audit | Có thể tái dùng | **Giữ.** Backend auth/Membership/AuditLog, phân quyền O-09 và hợp đồng API đã có; React chưa nối |
 
 ### Models bị tác động khi thiết kế tiếp
 
 | Model hiện có | Giữ/đánh giá | Khoảng cách cần quyết định trước migration |
 |---|---|---|
 | `accounts.Profile`, `stores.Chain/Branch/Membership` | Giữ | Phân vai customer/staff/manager, phạm vi hành động qua API, khách vãng lai |
-| `catalog.ProductMaster/ProductImage/StoreLot` | Giữ | JAN tùy chọn, giá/thuế, vị trí kệ, tính mới của tồn kho, trường mock nào thực sự cần lưu |
+| `catalog.ProductMaster/ProductImage/StoreLot` | Giữ | JAN bắt buộc khi đăng ký sản phẩm mới; bản ghi cũ thiếu JAN được giữ. Giá, vị trí kệ và tình trạng tồn kho được xác minh tại thời điểm ghi/đọc. |
 | `recipes.Recipe/RecipeIngredient/RecipeSet/RecipeSetItem` | Giữ, cần làm rõ | Gợi ý AI, món bắt buộc/tùy chọn, liên kết lô và snapshot bộ; không thêm hold |
 | `coupons.CouponTemplate/CustomerCoupon/CouponRedemption/AuditLog` | Giữ, cần làm rõ | Liên kết với bộ công thức, điều kiện/giảm giá, mã token, hạn, quyền, đối chiếu hiện vật và kết quả POS |
 | `Order/Reservation/Pickup/InventoryHold` | Không có trong schema hiện hành | Không tạo lại nếu không có quyết định mới của Owner |
 
-### Bề mặt API tương lai bị ảnh hưởng — **đề xuất thảo luận, chưa phải hợp đồng hoặc endpoint đã triển khai**
+### Bề mặt API theo luồng nghiệp vụ
 
 | Nhóm API | Mục đích | Quyết định phụ thuộc |
 |---|---|---|
@@ -127,7 +130,7 @@ C01–C03 tìm cửa hàng/sản phẩm từ mock; C04 có thẻ công thức t�
 | Store catalog/lot/campaign management | Các thao tác S02–S04/S06 | Quyền, phê duyệt, kiểm toán, đồng bộ bên ngoài |
 | Cashier verify/redeem | Tra mã và ghi nhận dùng một lần | Kiểm tra hiện vật, idempotency, lỗi POS, hoàn tác |
 
-Hợp đồng URI, payload và lỗi của các API hiện có nằm trong [API_CONTRACT.md](API_CONTRACT.md). Các nghiệp vụ còn phụ thuộc quyết định chưa duyệt không được coi là chức năng đang cung cấp.
+Hợp đồng URI, payload, quyền và lỗi của các API đã có nằm trong [API_CONTRACT.md](API_CONTRACT.md). Các chính sách chi tiết còn mở không được suy diễn từ giao diện mock.
 
 ## 8. Quyết định nghiệp vụ O-01–O-11
 
@@ -137,19 +140,19 @@ Hợp đồng URI, payload và lỗi của các API hiện có nằm trong [API_
 | O-02 | **Đã chốt:** tính mức giảm trên số lượng và giá bán đã gồm thuế của sản phẩm đủ điều kiện do thu ngân xác nhận; dùng điều khoản đã lưu khi cấp coupon. Hỗ trợ giảm số tiền cố định hoặc phần trăm, dùng Decimal, làm tròn xuống yên nguyên và không vượt tổng giá trị hàng đủ điều kiện. Số tiền áp dụng phải bằng số hệ thống tính. | Giá hiển thị, coupon snapshot, đối chiếu tại quầy |
 | O-03 | Một khách được lấy bao nhiêu coupon cho một ưu đãi/bộ/ngày? Coupon có gắn cứng với RecipeSet không? | Unique constraint hiện có, phát hành idempotent |
 | O-04 | Thời hạn coupon, cửa hàng áp dụng, hủy/đổi cửa hàng, hết hàng và điều kiện dùng lại là gì? | Backend snapshot, S05 và trạng thái C07–C08 |
-| O-05 | RecipeSet được lưu lúc nào; có cần đăng nhập để xem/tạo/lấy coupon? | Auth, dữ liệu khách, API và model |
-| O-06 | Nguồn AI recipe, cách kiểm duyệt, thông tin dinh dưỡng/CO₂ và fallback khi không gợi ý được? | C04, `Recipe.source`, độ tin cậy nội dung |
+| O-05 | **Đã chốt một phần:** đăng ký customer bằng email/mật khẩu; xem sản phẩm/công thức công khai, tạo/lưu RecipeSet và lấy coupon cần đăng nhập. Chính sách guest/social login và thời điểm lưu bản nháp phía React còn mở. | Auth, dữ liệu khách, API và model |
+| O-06 | **Đã chốt một phần:** chỉ công khai recipe `editorial` hoặc `ai` đã được duyệt và đầy đủ; refresh lấy/sắp xếp recipe đã lưu theo hàng còn tại branch, không gọi AI thật trong Phase 3.1. Quy trình tạo/kiểm duyệt nội dung và AI provider tương lai còn mở. | C04, `Recipe.source`, độ tin cậy nội dung |
 | O-07 | **Đã chốt một phần:** thu ngân đối chiếu thủ công sản phẩm khách mua; trách nhiệm khi sai/thiếu món và quy trình ngoại lệ vẫn cần quyết định. | S05, audit, quyền và chống gian lận |
 | O-08 | **Đã chốt một phần:** không tích hợp POS trong phạm vi tốt nghiệp; thời điểm xác nhận, xử lý lỗi mạng, hoàn tác và đối soát ngoại lệ vẫn cần quyết định. | Tính đúng giao dịch, endpoint redeem, yêu cầu vận hành |
-| O-09 | Có cho đăng ký ProductMaster không có JAN không; ai sửa catalog dùng chung và ai duyệt campaign? | S02/S02-B/S04, model và Membership |
+| O-09 | **Đã chốt:** sản phẩm mới cần JAN; dữ liệu cũ thiếu JAN được giữ. Manager quản lý cửa hàng/nhân viên/sản phẩm/tồn kho/chiến dịch; editor quản lý sản phẩm/tồn kho/chiến dịch; staff đọc dữ liệu trong phạm vi và xác minh/dùng coupon. Membership phải active, tôn trọng phạm vi branch/chain; ProductMaster dùng chung chỉ được ghi bởi manager/editor cấp chain. Vai trò cũ rỗng không có quyền quản lý. | S02/S02-B/S04/S06, Membership và API |
 | O-10 | Dữ liệu tồn kho là tham khảo hay thời gian thực; cập nhật từ đâu, xử lý lô hết hàng/đổi giá thế nào? | C02/C05, StoreLot, coupon đã cấp |
-| O-11 | Có giữ tính năng mock như giới hạn coupon/ngày, giảm đồng loạt 50%, cấp bậc/điểm thưởng, bản đồ và chỉ số CO₂ trong sản phẩm thật không? | Tránh đưa demo thành nghiệp vụ chưa duyệt |
+| O-11 | **Đã chốt một phần:** dashboard tính kg thực phẩm cứu được từ lượng và trọng lượng sản phẩm đủ điều kiện thu ngân xác nhận; CO₂ dùng hệ số cấu hình đã lưu; doanh thu liên quan là giá bán đủ điều kiện trừ giảm giá thực tế; không đếm coupon chưa dùng hoặc lần dùng lặp. Giới hạn coupon/ngày, giảm đồng loạt 50%, cấp bậc/điểm thưởng và bản đồ vẫn cần quyết định. | Dashboard S01, dữ liệu purchase xác nhận; tránh đưa demo thành nghiệp vụ chưa duyệt |
 
 ## 9. Lộ trình MVP tạm thời và điểm dừng nghiệp vụ
 
-Project Owner cho phép tiếp tục phát triển kỹ thuật trước khi nhóm dự án chốt O-03–O-11. Quy tắc O-01/O-02 ở trên được áp dụng cho API mới; các con số cố định trong frontend mock hoặc hành vi dịch vụ coupon cũ không phải chính sách sản phẩm được phê duyệt. Những quy tắc còn mở cần nằm ở lớp nghiệp vụ/hợp đồng riêng và có kiểm thử.
+Project Owner cho phép tiếp tục phát triển kỹ thuật trong khi các phần còn mở của O-03–O-11 được thảo luận sau. O-01/O-02/O-09 và các quyết định từng phần O-05/O-06/O-07/O-08 được áp dụng trong API. Các con số cố định trong frontend mock hoặc hành vi dịch vụ coupon cũ không phải chính sách sản phẩm được phê duyệt.
 
-Sau Phase 3.0B, công việc tiếp theo là hoàn thiện API danh mục/công thức và chỉ số cửa hàng, kết nối frontend/backend, kiểm thử end-to-end, rồi xin quyết định O-03–O-11 để tinh chỉnh nghiệp vụ trước khi phát hành. Thiết kế API vẫn ghi rõ các phụ thuộc chưa được duyệt, tránh biến dữ liệu trình duyệt thành chính sách mặc định.
+Sau Phase 3.1, công việc tiếp theo là kết nối frontend/backend, kiểm thử end-to-end, rồi xin quyết định các phần còn mở để tinh chỉnh nghiệp vụ trước khi phát hành. Trạng thái React mock không được dùng để khẳng định giao dịch thật đã hoàn tất.
 
 **Bất biến không được hoãn:** xác thực, phân quyền server-side, toàn vẹn dữ liệu, transaction/idempotency và chống dùng coupon lặp. Việc lấy coupon không giữ hoặc trừ hàng; không khôi phục order/reservation/pickup. Không được tuyên bố luồng mua thật, POS hay AI thật đã hoạt động khi chỉ có mock.
 

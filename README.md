@@ -8,12 +8,15 @@ Food Rescue は、食品ロスの削減を目的とする卒業制作です。�
 
 - アカウント、店舗・スタッフ権限、商品・在庫ロット、レシピ・食材セット、クーポンのデータモデル
 - Django Admin、既存のクーポン発行・利用記録サービス、重複利用を防ぐデータベース制約とトランザクション
-- セッション認証の基盤 API：`GET /api/v1/auth/csrf`、`POST /api/v1/auth/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`
-- 食材セットの登録・取得、公開中のクーポン条件と利用者自身のクーポンの取得・発行 API
+- セッション認証、利用者登録、本人のプロフィール参照・更新 API
+- 店舗・商品・在庫ロットの参照と、権限に応じた登録・更新 API
+- 承認済みレシピの検索・食材の在庫照合、保存済みレシピと食材セットの API
+- クーポン条件の公開・管理、利用者自身のクーポンの取得・発行 API
 - 店舗スタッフ向けのクーポン照合と、確認した購入商品・数量・税込販売価格に基づく利用記録 API
+- 確認済み購入記録から食品ロス削減量、CO₂削減量、関連売上高を集計する店舗ダッシュボード API
 - 開発環境用 OpenAPI スキーマ `/api/schema/` と Swagger UI `/api/docs/`
 
-クーポン利用時の購入対象はレジ担当者が手動で確認します。対象商品と必要数量はクーポン条件から判定し、割引額は発行時の条件と確認済みの税込販売価格から円単位で計算します。発行時に在庫を確保・減算しません。POS 連携、オンライン決済、注文・予約機能は対象外です。**React 画面はまだ API に接続されていません。** 商品・在庫・レシピの一覧や店舗管理、ダッシュボード集計など、[API 契約](docs/API_CONTRACT.md)に記載した未公開の操作を既存機能と混同しないでください。
+クーポン利用時の購入対象はレジ担当者が手動で確認します。対象商品と必要数量はクーポン条件から判定し、割引額は発行時の条件と確認済みの税込販売価格から円単位で計算します。発行時に在庫を確保・減算しません。公開レシピは内容確認後に Django Admin で承認し、保存済みの編集レシピと AI レシピを扱います。外部 AI による新規生成は行いません。POS 連携、オンライン決済、注文・予約機能は対象外です。**React 画面はまだ API に接続されていません。** 画面上のサンプル操作を PostgreSQL 上の取引と混同しないでください。
 
 ## 使用技術
 
@@ -37,7 +40,7 @@ stores/               チェーン、店舗、スタッフ権限・設定
 catalog/              商品マスター、画像、店舗別在庫ロット
 recipes/              レシピ、食材セット、手順、保存済みレシピ
 coupons/              クーポン、対象商品、レジ確認・利用記録
-api/                  セッション認証、食材セット・クーポン API、共通権限・テスト
+api/                  認証、店舗・商品・在庫、レシピ、クーポン、ダッシュボード API とテスト
 config/               Django 設定、URL、ASGI、WSGI
 docs/                 業務要件、API 契約、データベース・学術設計書
 scripts/              データベース確認と CI 用スクリプト
@@ -49,7 +52,7 @@ requirements.txt       Python 依存関係
 
 ## データベース構成
 
-PostgreSQL を使用します。5 つの Django アプリにあるドメインモデルと Django 標準の `auth.User` を利用し、認証テーブルを重複作成しません。完成版の[テーブル設計書](docs/テーブル設計書/26_テーブル設計書.xlsx)は 24 テーブルを定義しています。新しいモデルと migration は、既存データを保持するため段階的に追加しています。旧データの必須項目は不明な値を補わず `NULL` を維持し、新規作成時に必要な項目を検証します。メールアドレスが空ではない利用者には、大文字と小文字を区別しない一意性を PostgreSQL で適用します。既存の利用者データベースには、内容と移行値を確認せず migration を適用しないでください。
+PostgreSQL を使用します。5 つの Django アプリにあるドメインモデルと Django 標準の `auth.User` を利用し、認証テーブルを重複作成しません。完成版の[テーブル設計書](docs/テーブル設計書/26_テーブル設計書.xlsx)は 24 テーブルを定義しています。新しいモデルと migration は、既存データを保持するため段階的に追加しています。旧データの必須項目は不明な値を補わず `NULL` を維持し、新規作成時に必要な項目を検証します。未確認の既存レシピは非公開のままとし、公開可否は `Recipe.is_customer_approved` で管理します。メールアドレスが空ではない利用者には、大文字と小文字を区別しない一意性を PostgreSQL で適用します。既存の利用者データベースには、内容と移行値を確認せず migration を適用しないでください。
 
 データベース名、ローカル開発用ロール、初期化手順は[データベース資料](docs/database/README.md)を参照してください。クーポン取得時に在庫を確保・減算しません。
 
@@ -84,7 +87,7 @@ $env:FOOD_RESCUE_PG_USER = 'food_rescue_dev'
 
 起動後は `http://127.0.0.1:8000/admin/` で Django Admin にアクセスできます。開発環境では `http://127.0.0.1:8000/api/docs/` から API 仕様を確認できます。
 
-新規の空のローカル開発データベースには、架空のレシピセットとレジ確認までを含むデモデータを任意で投入できます。デモ用アカウントにはログイン可能なパスワードを設定しません。既存データを持つデータベースでは実行前に内容を確認してください。
+新規の空のローカル開発データベースには、架空のレシピセットとレジ確認までを含むデモデータを任意で投入できます。デモ用アカウントにはログイン可能なパスワードを設定しません。投入時に作成する編集レシピのみ公開対象とし、既存の未承認レシピを自動承認しません。既存データを持つデータベースでは実行前に内容を確認してください。
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py seed_phase2
@@ -98,7 +101,7 @@ $env:FOOD_RESCUE_PG_USER = 'food_rescue_dev'
 .\.venv\Scripts\python.exe manage.py check
 .\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
 .\.venv\Scripts\python.exe manage.py showmigrations
-.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests api.test_recipe_sets api.test_coupons --keepdb
+.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests api.test_accounts api.test_store_catalog api.test_recipes api.test_management api.test_dashboard api.test_recipe_sets api.test_coupons --keepdb --noinput
 .\.venv\Scripts\python.exe manage.py spectacular --validate --fail-on-warn --file NUL
 ```
 
@@ -106,9 +109,9 @@ PostgreSQL のテストデータベースを初めて作成するために、ロ
 
 ## 設計書・関連リポジトリ
 
-- [業務要件](docs/BUSINESS_REQUIREMENTS.md)：確定した O-01・O-02 と、継続検討中の O-03～O-11 を区別
+- [業務要件](docs/BUSINESS_REQUIREMENTS.md)：確定した O-01・O-02・O-09 と、継続検討中の項目を区別
 - [データベース資料](docs/database/README.md)と[テーブル設計書](docs/テーブル設計書/26_テーブル設計書.xlsx)
-- [API 契約](docs/API_CONTRACT.md)：公開済みの認証・食材セット・クーポン API と、後続段階の設計を区別
+- [API 契約](docs/API_CONTRACT.md)：全38操作の権限、入出力、画面対応を記載
 - [シーケンス図](docs/シーケンス図/24_シーケンス図.xlsx)、[クラス図](docs/クラス図/25_クラス図.xlsx)、[ユースケース記述・テスト仕様書](docs/ユースケース記述テスト仕様書/07_ユースケース記述テスト仕様書.xlsx)
 - [Food Rescue フロントエンド](https://github.com/anhphu24/food-rescue-frontend)
 
