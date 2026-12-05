@@ -1,6 +1,7 @@
 """Idempotent fictional data for the isolated local PostgreSQL database only."""
 
 import uuid
+import os
 from datetime import time, timedelta
 from decimal import Decimal
 
@@ -23,12 +24,17 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         db = settings.DATABASES['default']
+        targets = {
+            'phase2_dev': 'food_rescue_phase2_dev',
+            'integration_dev': 'food_rescue_integration_dev',
+        }
+        selected = targets.get(os.environ.get('FOOD_RESCUE_DB_TARGET'))
         if (settings.SETTINGS_MODULE != 'config.settings_greenfield'
                 or db['ENGINE'] != 'django.db.backends.postgresql'
-                or db['NAME'] != 'food_rescue_phase2_dev'
+                or selected is None or db['NAME'] != selected
                 or db['HOST'] not in {'127.0.0.1', 'localhost'}
                 or db['PORT'] != '5432'):
-            raise CommandError('Seed is restricted to the isolated Phase 2 local PostgreSQL database.')
+            raise CommandError('Seed requires an exact named local PostgreSQL database.')
         self.seed()
 
     @transaction.atomic
@@ -63,14 +69,14 @@ class Command(BaseCommand):
             defaults={'label': '夕方', 'start_time': time(16), 'end_time': time(19), 'active': True},
         )
         products = []
-        for name, category, storage, stock_unit, weight in [
-            ('トマト', '野菜', ProductMaster.Storage.AMBIENT, '個', Decimal('200.00')),
-            ('木綿豆腐', '豆腐', ProductMaster.Storage.CHILLED, '丁', Decimal('300.00')),
-            ('食パン', 'パン', ProductMaster.Storage.AMBIENT, '袋', Decimal('400.00')),
+        for name, category, storage, stock_unit, weight, jan in [
+            ('トマト', '野菜', ProductMaster.Storage.AMBIENT, '個', Decimal('200.00'), '4901234567894'),
+            ('木綿豆腐', '豆腐', ProductMaster.Storage.CHILLED, '丁', Decimal('300.00'), '4901234567900'),
+            ('食パン', 'パン', ProductMaster.Storage.AMBIENT, '袋', Decimal('400.00'), '4901234567919'),
         ]:
             product, _ = ProductMaster.objects.get_or_create(
                 chain=chain, name=name,
-                defaults={'category': category, 'storage': storage, 'stock_unit': stock_unit,
+                defaults={'category': category, 'storage': storage, 'stock_unit': stock_unit, 'jan': jan,
                           'net_weight_grams': weight},
             )
             products.append(product)
@@ -90,13 +96,38 @@ class Command(BaseCommand):
                               'waste_reduction_eligible': True}
                 )
                 lots.append(lot)
+            for idx, product in enumerate(products[:2]):
+                if not StoreLot.objects.filter(
+                    branch=branch, product=product, active=True,
+                    quantity__gt=0, expiry_date__gte=today,
+                ).exists():
+                    StoreLot.objects.get_or_create(
+                        branch=branch, lot_code=f'DEMO-{branch.pk}-{idx+1}-R{today:%Y%m%d}',
+                        defaults={
+                            'product': product, 'quantity': 8 + idx,
+                            'regular_price': Decimal('250.00'), 'sale_price': Decimal('180.00'),
+                            'expiry_date': today + timedelta(days=7),
+                            'date_kind': StoreLot.DateKind.BEST_BEFORE,
+                            'waste_reduction_eligible': True,
+                        },
+                    )
         recipe, _ = Recipe.objects.get_or_create(
             title='トマトと豆腐のサラダ（架空）',
             defaults={'description': 'デモ用の簡単な献立', 'instructions': '食材を切って盛り付ける。',
-                      'source': Recipe.Source.EDITORIAL, 'is_customer_approved': True}
+                      'source': Recipe.Source.EDITORIAL, 'is_customer_approved': True,
+                      'cook_minutes': 10, 'servings': 2}
         )
         if not recipe.is_customer_approved:
             raise CommandError('The existing demo recipe requires review before coupon issuance.')
+        missing_display_fields = []
+        if recipe.cook_minutes is None:
+            recipe.cook_minutes = 10
+            missing_display_fields.append('cook_minutes')
+        if recipe.servings is None:
+            recipe.servings = 2
+            missing_display_fields.append('servings')
+        if missing_display_fields:
+            recipe.save(update_fields=missing_display_fields)
         RecipeStep.objects.get_or_create(
             recipe=recipe, step_number=1,
             defaults={'title': '食材を準備する', 'description': 'トマトと豆腐を用意する。'},

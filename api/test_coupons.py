@@ -44,7 +44,7 @@ class CouponFixture:
             chain=self.chain, name='Other', address='Osaka', store_code=f'B-{uuid.uuid4().hex[:8]}',
             partner_type='test',
         )
-        Membership.objects.create(user=self.staff, chain=self.chain, branch=self.branch, permission_role='cashier')
+        Membership.objects.create(user=self.staff, chain=self.chain, branch=self.branch, permission_role='staff')
         self.product = ProductMaster.objects.create(
             chain=self.chain, name='Tomato', stock_unit='piece', net_weight_grams=Decimal('200.00'),
         )
@@ -232,6 +232,39 @@ class CouponApiTests(CouponFixture, TestCase):
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.data['verification_status'], 'VALID')
         self.assertFalse(CouponRedemption.objects.exists())
+
+    def test_cashier_rejects_legacy_membership_without_explicit_role(self):
+        token = self.issue().data['token']
+        membership = Membership.objects.get(user=self.staff, branch=self.branch)
+        for role in (None, 'cashier'):
+            Membership.objects.filter(pk=membership.pk).update(permission_role=role)
+            self.assertEqual(self.staff_client.post(
+                f'/api/v1/branches/{self.branch.pk}/coupons/verify',
+                {'token': token}, format='json',
+            ).status_code, 403)
+            self.assertEqual(self.staff_client.post(
+                self.redeem_url(token), self.redemption_payload(), format='json',
+            ).status_code, 403)
+        self.assertFalse(CouponRedemption.objects.exists())
+
+    def test_verify_marks_only_campaign_targets_as_discount_eligible(self):
+        CouponTargetProduct.objects.filter(template=self.template, product=self.optional_product).delete()
+        token = self.issue().data['token']
+        result = self.staff_client.post(
+            f'/api/v1/branches/{self.branch.pk}/coupons/verify',
+            {'token': token}, format='json',
+        )
+        self.assertEqual(result.status_code, 200)
+        by_product = {item['product_id']: item for item in result.data['expected_items']}
+        self.assertTrue(by_product[self.product.pk]['eligible'])
+        self.assertFalse(by_product[self.optional_product.pk]['eligible'])
+        self.assertEqual(self.staff_client.post(self.redeem_url(token),
+            self.redemption_payload(items=[
+                {'recipe_set_item_id': self.item.pk, 'verified_quantity': 2,
+                 'confirmed_unit_price': '151.00'},
+                {'recipe_set_item_id': self.optional_item.pk, 'verified_quantity': 1,
+                 'confirmed_unit_price': '50.00'},
+            ]), format='json').status_code, 201)
 
     def test_fixed_discount_purchase_evidence_and_idempotent_retry(self):
         token = self.issue().data['token']

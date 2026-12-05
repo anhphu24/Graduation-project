@@ -39,7 +39,7 @@ class CashierRecordSchemaTests(TestCase):
         self.staff = users.objects.create_user(username='cashier-staff')
         self.chain = Chain.objects.create(name='Chain')
         self.branch = Branch.objects.create(chain=self.chain, name='Branch', address='Address', store_code='TEST-BRANCH', partner_type='test')
-        self.membership = Membership.objects.create(user=self.staff, chain=self.chain, branch=self.branch, permission_role='test')
+        self.membership = Membership.objects.create(user=self.staff, chain=self.chain, branch=self.branch, permission_role='staff')
         self.product = ProductMaster.objects.create(chain=self.chain, name='Tomato', stock_unit='piece')
         lot = StoreLot.objects.create(
             branch=self.branch, product=self.product, lot_code='LOT-1', quantity=2,

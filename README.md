@@ -16,7 +16,7 @@ Food Rescue は、食品ロスの削減を目的とする卒業制作です。�
 - 確認済み購入記録から食品ロス削減量、CO₂削減量、関連売上高を集計する店舗ダッシュボード API
 - 開発環境用 OpenAPI スキーマ `/api/schema/` と Swagger UI `/api/docs/`
 
-クーポン利用時の購入対象はレジ担当者が手動で確認します。対象商品と必要数量はクーポン条件から判定し、割引額は発行時の条件と確認済みの税込販売価格から円単位で計算します。発行時に在庫を確保・減算しません。公開レシピは内容確認後に Django Admin で承認し、保存済みの編集レシピと AI レシピを扱います。外部 AI による新規生成は行いません。POS 連携、オンライン決済、注文・予約機能は対象外です。**React 画面はまだ API に接続されていません。** 画面上のサンプル操作を PostgreSQL 上の取引と混同しないでください。
+クーポン利用時の購入対象はレジ担当者が手動で確認します。対象商品と必要数量はクーポン条件から判定し、割引額は発行時の条件と確認済みの税込販売価格から円単位で計算します。発行時に在庫を確保・減算しません。公開レシピは内容確認後に Django Admin で承認し、保存済みの編集レシピと AI レシピを扱います。外部 AI による新規生成は行いません。POS 連携、オンライン決済、注文・予約機能は対象外です。独立した React フロントエンドは REST API を利用します。
 
 ## 使用技術
 
@@ -58,15 +58,15 @@ PostgreSQL を使用します。5 つの Django アプリにあるドメイン�
 
 ## 開発環境・環境変数
 
-開発用設定は `config.settings_greenfield`、URL 設定は `config.urls_greenfield` です。接続先はローカルの指定された PostgreSQL 開発データベースに制限されています。`.env.example` は変数名の例であり、Django が自動で読み込むファイルではありません。実際のパスワードや秘密鍵を Git に登録しないでください。
+開発用設定は `config.settings_greenfield`、URL 設定は `config.urls_greenfield` です。接続先はローカルの指定された PostgreSQL 開発データベースに制限されています。フロントエンド統合には既存のアプリケーション DB と分離した `food_rescue_integration_dev` を使用します。`.env.example` は変数名の例であり、Django が自動で読み込むファイルではありません。実際のパスワードや秘密鍵を Git に登録しないでください。
 
 Windows PowerShell でこのリポジトリのルートから設定します。PostgreSQL のパスワードはユーザー専用の `%APPDATA%\postgresql\pgpass.conf` または一時的な環境変数で管理してください。
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-$env:FOOD_RESCUE_DB_TARGET = 'phase2_dev'
-$env:FOOD_RESCUE_PG_NAME = 'food_rescue_phase2_dev'
+$env:FOOD_RESCUE_DB_TARGET = 'integration_dev'
+$env:FOOD_RESCUE_PG_NAME = 'food_rescue_integration_dev'
 $env:FOOD_RESCUE_PG_HOST = 'localhost'
 $env:FOOD_RESCUE_PG_PORT = '5432'
 $env:FOOD_RESCUE_PG_USER = 'food_rescue_dev'
@@ -87,21 +87,23 @@ $env:FOOD_RESCUE_PG_USER = 'food_rescue_dev'
 
 起動後は `http://127.0.0.1:8000/admin/` で Django Admin にアクセスできます。開発環境では `http://127.0.0.1:8000/api/docs/` から API 仕様を確認できます。
 
-新規の空のローカル開発データベースには、架空のレシピセットとレジ確認までを含むデモデータを任意で投入できます。デモ用アカウントにはログイン可能なパスワードを設定しません。投入時に作成する編集レシピのみ公開対象とし、既存の未承認レシピを自動承認しません。既存データを持つデータベースでは実行前に内容を確認してください。
+統合用 DB には、架空のレシピセットとレジ確認までを含むデモデータを投入できます。`seed_phase2` は再実行時に既存レコードを重複作成しません。画面で使用する利用者・管理者・編集者・スタッフのテストアカウントは、Git 管理外の JSON ファイルを `FOOD_RESCUE_INTEGRATION_CREDENTIALS_FILE` に指定し、`provision_integration_accounts` で一度だけ登録します。JSON には `customer`、`manager`、`editor`、`staff` の各パスワードを設定します。パスワードを README や Git に記載しないでください。既存の未承認レシピを自動承認しません。
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py seed_phase2
+$env:FOOD_RESCUE_INTEGRATION_CREDENTIALS_FILE = '<リポジトリ外のJSONファイル>'
+.\.venv\Scripts\python.exe manage.py provision_integration_accounts
 ```
 
 ## テスト実行方法
 
-上記の環境変数を設定した PowerShell で実行します。Django のテストは専用の `test_food_rescue_phase2_dev` を使用し、通常の開発データベースのレコードを変更しません。
+上記の環境変数を設定した PowerShell で実行します。`integration_dev` のテストは専用の `test_food_rescue_integration_dev` を使用し、統合用データベースのレコードを変更しません。既存の `test_food_rescue_phase2_dev` を利用する場合は、テスト実行時のみ `FOOD_RESCUE_DB_TARGET=phase2_dev` と `FOOD_RESCUE_PG_NAME=food_rescue_phase2_dev` を指定してください。Django のテストランナーは接続先を対応する `test_` データベースに固定します。
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py check
 .\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
 .\.venv\Scripts\python.exe manage.py showmigrations
-.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests api.test_accounts api.test_store_catalog api.test_recipes api.test_management api.test_dashboard api.test_recipe_sets api.test_coupons --keepdb --noinput
+.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks catalog.test_integration_setup recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests api.test_accounts api.test_store_catalog api.test_recipes api.test_management api.test_dashboard api.test_recipe_sets api.test_coupons --keepdb --noinput
 .\.venv\Scripts\python.exe manage.py spectacular --validate --fail-on-warn --file NUL
 ```
 
@@ -112,6 +114,7 @@ PostgreSQL のテストデータベースを初めて作成するために、ロ
 - [業務要件](docs/BUSINESS_REQUIREMENTS.md)：確定した O-01・O-02・O-09 と、継続検討中の項目を区別
 - [データベース資料](docs/database/README.md)と[テーブル設計書](docs/テーブル設計書/26_テーブル設計書.xlsx)
 - [API 契約](docs/API_CONTRACT.md)：全38操作の権限、入出力、画面対応を記載
+- [Phase 3.2 統合検証記録](docs/PHASE32_INTEGRATION.md)：17画面の接続範囲、試験結果、確認上の制約を記載
 - [シーケンス図](docs/シーケンス図/24_シーケンス図.xlsx)、[クラス図](docs/クラス図/25_クラス図.xlsx)、[ユースケース記述・テスト仕様書](docs/ユースケース記述テスト仕様書/07_ユースケース記述テスト仕様書.xlsx)
 - [Food Rescue フロントエンド](https://github.com/anhphu24/food-rescue-frontend)
 

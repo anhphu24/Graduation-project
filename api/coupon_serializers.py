@@ -90,6 +90,7 @@ class ExpectedItemSerializer(serializers.Serializer):
     selected_quantity = serializers.IntegerField()
     required_quantity = serializers.IntegerField()
     required = serializers.BooleanField()
+    eligible = serializers.BooleanField()
 
 
 class VerifyResponseSerializer(serializers.Serializer):

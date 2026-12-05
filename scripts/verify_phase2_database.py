@@ -1,4 +1,4 @@
-"""Read-only preflight for the isolated Phase 2 PostgreSQL development database."""
+"""Read-only preflight for the named local PostgreSQL development databases."""
 
 import ipaddress
 import argparse
@@ -8,14 +8,18 @@ import psycopg
 
 EXPECTED_DATABASE = 'food_rescue_phase2_dev'
 TEST_DATABASE = 'test_food_rescue_phase2_dev'
+INTEGRATION_DATABASE = 'food_rescue_integration_dev'
 EXPECTED_USER = 'food_rescue_dev'
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--test', action='store_true', help='Verify the precreated test database instead')
+    parser.add_argument('--integration', action='store_true', help='Verify the empty Phase 3.2 integration database')
     args = parser.parse_args()
-    expected_database = TEST_DATABASE if args.test else EXPECTED_DATABASE
+    if args.test and args.integration:
+        parser.error('--test and --integration cannot be combined')
+    expected_database = INTEGRATION_DATABASE if args.integration else TEST_DATABASE if args.test else EXPECTED_DATABASE
     # Passwords come from libpq's user-local passfile, not source or arguments.
     with psycopg.connect(
         host='localhost', port=5432, dbname=expected_database, user=EXPECTED_USER,

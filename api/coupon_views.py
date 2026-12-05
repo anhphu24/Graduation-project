@@ -107,6 +107,7 @@ class CashierVerifyView(APIView):
                 'product_name': item.product_name_snapshot, 'selected_quantity': item.quantity,
                 'required_quantity': target['required_quantity'] if target else 0,
                 'required': bool(target and target['required']),
+                'eligible': target is not None,
             })
         return Response({
             'coupon': CouponSerializer(coupon).data,

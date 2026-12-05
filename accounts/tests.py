@@ -160,8 +160,8 @@ class StoreMembershipPermissionTests(TestCase):
         self.unrelated = Branch.objects.create(
             chain=self.other_chain, name="Unrelated", address="U", store_code="TEST-U", partner_type="test",
         )
-        Membership.objects.create(user=self.manager, chain=self.chain, permission_role="test")
-        Membership.objects.create(user=self.staff, chain=self.chain, branch=self.north, permission_role="test")
+        Membership.objects.create(user=self.manager, chain=self.chain, permission_role="manager")
+        Membership.objects.create(user=self.staff, chain=self.chain, branch=self.north, permission_role="staff")
 
     def test_chain_manager_sees_both_branches_only_in_own_chain(self):
         self.assertEqual(
@@ -177,6 +177,12 @@ class StoreMembershipPermissionTests(TestCase):
         self.assertEqual(
             list(branches_for_user(self.staff).values_list("pk", flat=True)), [self.north.pk],
         )
+
+    def test_legacy_missing_role_does_not_grant_branch_access(self):
+        Membership.objects.filter(user=self.staff).update(permission_role=None)
+        self.assertFalse(memberships_for_user(self.staff).exists())
+        self.assertFalse(branches_for_user(self.staff).exists())
+        self.assertFalse(can_manage_branch(self.staff, self.north))
 
     def test_admin_flag_alone_does_not_grant_store_permission(self):
         self.assertFalse(can_manage_branch(self.admin, self.north))

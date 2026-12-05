@@ -47,7 +47,7 @@ class AuthFoundationTests(TestCase):
         chain = Chain.objects.create(name='Chain A')
         own = Branch.objects.create(chain=chain, name='Own', address='Tokyo', store_code='TEST-OWN', partner_type='test')
         other = Branch.objects.create(chain=chain, name='Other', address='Osaka', store_code='TEST-OTHER', partner_type='test')
-        Membership.objects.create(user=staff, chain=chain, branch=own, permission_role='test')
+        Membership.objects.create(user=staff, chain=chain, branch=own, permission_role='staff')
         req = type('Request', (), {'user': staff})()
         view = type('View', (), {'kwargs': {'branch_id': own.pk}})()
         self.assertTrue(HasBranchMembership().has_permission(req, view))

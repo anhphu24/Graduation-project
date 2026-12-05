@@ -77,17 +77,21 @@ TEMPLATES = [
 ]
 WSGI_APPLICATION = 'config.wsgi.application'
 
-# Only the isolated local PostgreSQL development and test databases are valid.
-# Production needs its own reviewed configuration and deployment plan.
+# Only these named local PostgreSQL databases are valid. The integration target
+# is separate from the existing Phase 2 application database.
 target = os.environ.get('FOOD_RESCUE_DB_TARGET')
 name = os.environ.get('FOOD_RESCUE_PG_NAME')
 host = os.environ.get('FOOD_RESCUE_PG_HOST', 'localhost')
 port = os.environ.get('FOOD_RESCUE_PG_PORT', '5432')
-if (target != 'phase2_dev' or name != 'food_rescue_phase2_dev'
+local_targets = {
+    'phase2_dev': ('food_rescue_phase2_dev', 'test_food_rescue_phase2_dev'),
+    'integration_dev': ('food_rescue_integration_dev', 'test_food_rescue_integration_dev'),
+}
+if (target not in local_targets or name != local_targets[target][0]
         or host not in {'127.0.0.1', 'localhost'} or port != '5432'):
     raise ImproperlyConfigured(
-        'Set FOOD_RESCUE_DB_TARGET=phase2_dev and use the exact isolated '
-        'local PostgreSQL database food_rescue_phase2_dev.'
+        'Use an exact named local PostgreSQL target: phase2_dev / '
+        'food_rescue_phase2_dev or integration_dev / food_rescue_integration_dev.'
     )
 DATABASES = {'default': {
     'ENGINE': 'django.db.backends.postgresql',
@@ -97,7 +101,7 @@ DATABASES = {'default': {
     'HOST': host,
     'PORT': port,
     'CONN_MAX_AGE': 0,
-    'TEST': {'NAME': 'test_food_rescue_phase2_dev'},
+    'TEST': {'NAME': local_targets[target][1]},
 }}
 
 AUTH_PASSWORD_VALIDATORS = [

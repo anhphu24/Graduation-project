@@ -1,12 +1,12 @@
 ﻿# Food Rescue PostgreSQL schema
 
-This directory documents the implemented Django schema: `accounts`, `stores`, `catalog`, `recipes`, and `coupons` plus Django's auth/Admin tables. The canonical `config.settings_greenfield` installs these apps and targets only the exact local PostgreSQL development database. It contains no reservation/order model or inventory-hold workflow. React remains a mock client and no REST API exists yet.
+This directory documents the implemented Django schema: `accounts`, `stores`, `catalog`, `recipes`, and `coupons` plus Django's auth/Admin tables. The canonical `config.settings_greenfield` installs these apps and accepts only exact local PostgreSQL targets. It contains no reservation/order model or inventory-hold workflow. The React frontend connects to the Django REST API through the local Vite proxy.
 
 Read [SCHEMA.md](SCHEMA.md), [ERD.md](ERD.md), [RELATIONSHIPS.md](RELATIONSHIPS.md), [DATA_DICTIONARY.md](DATA_DICTIONARY.md), [CONSTRAINTS.md](CONSTRAINTS.md), [MIGRATION_PLAN.md](MIGRATION_PLAN.md), and [CHANGELOG.md](CHANGELOG.md). All eight documents describe the same greenfield model.
 
 ## Local development/test databases
 
-Create two local PostgreSQL databases, owned by `food_rescue_dev`: `food_rescue_phase2_dev` and `test_food_rescue_phase2_dev`. Grant the role `CREATE` on the `public` schema. The settings guard accepts only the exact development database name, loopback host and port 5432. The test runner uses the fixed dedicated test database. Never point these settings at production.
+For current frontend integration use `food_rescue_integration_dev`, owned by `food_rescue_dev`. The separate historical application target is `food_rescue_phase2_dev`; do not apply integration migrations or seed data to it. The settings guard accepts only these exact local development names with their matching `FOOD_RESCUE_DB_TARGET`, loopback host and port 5432. The test runner uses a corresponding fixed `test_` database. Grant the role `CREATE` on the `public` schema. Never point these settings at production.
 
 Keep the password outside the repository in `%APPDATA%\postgresql\pgpass.conf` with lines for both database names, `localhost:5432:<database>:food_rescue_dev:<password>`. Limit read access to the current Windows account. Do not paste the password into chat or source. libpq reads the passfile when the Django password setting is empty.
 
@@ -23,7 +23,7 @@ python manage.py migrate --plan
 python manage.py test accounts.tests catalog.schema_checks recipes.schema_checks coupons.schema_checks coupons.postgres_checks --keepdb
 ```
 
-For a **fresh, empty** isolated development database, run `python scripts/verify_phase2_database.py`, `python manage.py migrate`, then `python manage.py seed_phase2`. The verifier intentionally rejects an already migrated database; do not rerun it on the existing development database. The seed command also verifies engine, host, name and settings module before writing fictional data.
+For a **fresh, empty** integration database, set `FOOD_RESCUE_DB_TARGET=integration_dev` and `FOOD_RESCUE_PG_NAME=food_rescue_integration_dev`, run `python scripts/verify_phase2_database.py --integration`, then `python manage.py migrate` and `python manage.py seed_phase2`. The verifier intentionally rejects an already migrated database. The seed is idempotent and writes fictional business data only to the integration target. `provision_integration_accounts` creates test logins using a local JSON credential file that must remain outside Git; do not print or commit passwords.
 
 ## Verified history (2026-11-24)
 
