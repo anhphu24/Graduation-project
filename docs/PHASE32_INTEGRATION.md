@@ -19,9 +19,11 @@ React の利用者向け10画面と店舗向け7画面を、Django の `/api/v1/
 | Django システム・migration・OpenAPI | PASS | `check`、`migrate --check`、`makemigrations --check --dry-run`、`spectacular --validate --fail-on-warn` |
 | PostgreSQL 回帰テスト | PASS | 専用の `test_food_rescue_phase2_dev` で 121/121 件。既存アプリケーション DB のレコードは変更しない |
 | TypeScript | PASS | `npm.cmd run lint` |
+| ESLint | NOT RUN | 現在の `lint` スクリプトは TypeScript 検査であり、ESLint の依存関係・設定は存在しない |
 | フロントエンド回帰テスト | PASS | `npm.cmd test`、9/9 件 |
 | Vite 本番ビルド | PASS | 一時出力先を指定したビルド。17 個の画面別チャンクを生成し、サイズ警告なし |
 | ブラウザーの画面・経路 | PASS | 17 画面をデスクトップとスマートフォンの幅で表示し、画像読み込み・横方向のはみ出し・選択中メニュー・戻る/進む・コンソールを確認 |
+| 元デザインとの画素単位比較 | NOT RUN | 代表画面は目視確認したが、全画面の画像差分は取得していない |
 | 実データの一連操作 | PASS | 利用者の食材セット・クーポン取得、レジでの購入確認と50円割引、利用確定後の店舗集計を確認 |
 | `git diff --check` | PASS | 両リポジトリで確認 |
 
