@@ -9,6 +9,12 @@ class Conflict(APIException):
     default_code = 'conflict'
 
 
+class ServiceUnavailable(APIException):
+    status_code = 503
+    default_detail = 'The external service is unavailable.'
+    default_code = 'service_unavailable'
+
+
 def api_exception_handler(exc, context):
     response = exception_handler(exc, context)
     if response is None:

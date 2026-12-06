@@ -11,12 +11,13 @@ Food Rescue は、食品ロスの削減を目的とする卒業制作です。�
 - セッション認証、利用者登録、本人のプロフィール参照・更新 API
 - 店舗・商品・在庫ロットの参照と、権限に応じた登録・更新 API
 - 承認済みレシピの検索・食材の在庫照合、保存済みレシピと食材セットの API
+- 任意設定の Gemini API による承認済みレシピの推薦順位付けと、店舗管理者・編集者向けの非公開レシピ下書き生成
 - クーポン条件の公開・管理、利用者自身のクーポンの取得・発行 API
 - 店舗スタッフ向けのクーポン照合と、確認した購入商品・数量・税込販売価格に基づく利用記録 API
 - 確認済み購入記録から食品ロス削減量、CO₂削減量、関連売上高を集計する店舗ダッシュボード API
 - 開発環境用 OpenAPI スキーマ `/api/schema/` と Swagger UI `/api/docs/`
 
-クーポン利用時の購入対象はレジ担当者が手動で確認します。対象商品と必要数量はクーポン条件から判定し、割引額は発行時の条件と確認済みの税込販売価格から円単位で計算します。発行時に在庫を確保・減算しません。公開レシピは内容確認後に Django Admin で承認し、保存済みの編集レシピと AI レシピを扱います。外部 AI による新規生成は行いません。POS 連携、オンライン決済、注文・予約機能は対象外です。独立した React フロントエンドは REST API を利用します。
+クーポン利用時の購入対象はレジ担当者が手動で確認します。対象商品と必要数量はクーポン条件から判定し、割引額は発行時の条件と確認済みの税込販売価格から円単位で計算します。発行時に在庫を確保・減算しません。公開レシピは内容確認後に Django Admin で承認し、保存済みの編集レシピと AI レシピを扱います。AI を設定した場合、承認済みレシピを店舗在庫に基づいて推薦し、管理者・編集者が非公開の下書きを生成できます。AI を利用できない場合は承認済みレシピにフォールバックします。POS 連携、オンライン決済、注文・予約機能は対象外です。独立した React フロントエンドは REST API を利用します。
 
 ## 使用技術
 
@@ -74,6 +75,8 @@ $env:FOOD_RESCUE_PG_USER = 'food_rescue_dev'
 
 `DJANGO_SECRET_KEY`、`DJANGO_DEBUG`、`DJANGO_ALLOWED_HOSTS` も環境に応じて設定します。値とその他の変数は `.env.example` を参照してください。
 
+AI を利用する場合、運用者が無料枠とモデルへのアクセスを確認した上で、Git 管理外の環境に `FOOD_RESCUE_AI_PROVIDER=gemini`、`FOOD_RESCUE_AI_MODEL=gemini-3.5-flash-lite`、`GEMINI_API_KEY` を設定します。`FOOD_RESCUE_AI_TIMEOUT_SECONDS` は 1～30 秒です。未設定時は外部リクエストを送信しません。AI への入力は店舗の公開商品・価格・期限と承認済みレシピ候補に限定し、利用者の個人情報を送信しません。生成した下書きは構造と商品参照を検証しますが、食品安全性や内容の妥当性を自動保証しません。Django Admin の担当者が確認してから公開します。連続した同一生成依頼はローカルキャッシュで抑制します。複数サーバープロセス間での重複防止は保証していません。
+
 ## 環境構築・起動方法
 
 新しく作成した**空の開発用データベース**で migration を適用してから起動します。既存データを含むデータベースには、この手順をそのまま適用しないでください。
@@ -97,13 +100,17 @@ $env:FOOD_RESCUE_INTEGRATION_CREDENTIALS_FILE = '<リポジトリ外のJSONフ�
 
 ## テスト実行方法
 
-上記の環境変数を設定した PowerShell で実行します。`integration_dev` のテストは専用の `test_food_rescue_integration_dev` を使用し、統合用データベースのレコードを変更しません。既存の `test_food_rescue_phase2_dev` を利用する場合は、テスト実行時のみ `FOOD_RESCUE_DB_TARGET=phase2_dev` と `FOOD_RESCUE_PG_NAME=food_rescue_phase2_dev` を指定してください。Django のテストランナーは接続先を対応する `test_` データベースに固定します。
+上記の環境変数を設定した PowerShell で実行します。Django のテストランナーは接続先を対応する `test_` データベースに固定し、アプリケーションデータを変更しません。以下は既存の独立した `test_food_rescue_phase2_dev` を再利用するローカル検証手順です。`food_rescue_phase2_dev` 自体には書き込みません。
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py check
 .\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
 .\.venv\Scripts\python.exe manage.py showmigrations
-.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks catalog.test_integration_setup recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests api.test_accounts api.test_store_catalog api.test_recipes api.test_management api.test_dashboard api.test_recipe_sets api.test_coupons --keepdb --noinput
+$env:FOOD_RESCUE_DB_TARGET = 'phase2_dev'
+$env:FOOD_RESCUE_PG_NAME = 'food_rescue_phase2_dev'
+.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks catalog.test_integration_setup recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests api.test_accounts api.test_store_catalog api.test_recipes api.test_management api.test_dashboard api.test_recipe_sets api.test_coupons api.test_ai_recipes --keepdb --noinput
+$env:FOOD_RESCUE_DB_TARGET = 'integration_dev'
+$env:FOOD_RESCUE_PG_NAME = 'food_rescue_integration_dev'
 .\.venv\Scripts\python.exe manage.py spectacular --validate --fail-on-warn --file NUL
 ```
 
@@ -113,7 +120,7 @@ PostgreSQL のテストデータベースを初めて作成するために、ロ
 
 - [業務要件](docs/BUSINESS_REQUIREMENTS.md)：確定した O-01・O-02・O-09 と、継続検討中の項目を区別
 - [データベース資料](docs/database/README.md)と[テーブル設計書](docs/テーブル設計書/26_テーブル設計書.xlsx)
-- [API 契約](docs/API_CONTRACT.md)：全38操作の権限、入出力、画面対応を記載
+- [API 契約](docs/API_CONTRACT.md)：既存38操作と AI 関連２操作の権限、入出力、画面対応を記載
 - [Phase 3.2 統合検証記録](docs/PHASE32_INTEGRATION.md)：17画面の接続範囲、試験結果、確認上の制約を記載
 - [シーケンス図](docs/シーケンス図/24_シーケンス図.xlsx)、[クラス図](docs/クラス図/25_クラス図.xlsx)、[ユースケース記述・テスト仕様書](docs/ユースケース記述テスト仕様書/07_ユースケース記述テスト仕様書.xlsx)
 - [Food Rescue フロントエンド](https://github.com/anhphu24/food-rescue-frontend)

@@ -23,7 +23,7 @@ Mục tiêu kinh doanh định lượng, quy trình tạo nội dung AI, chi ti�
 | Nhân viên cửa hàng/thu ngân | Đọc dữ liệu cửa hàng được cấp quyền, đối chiếu coupon và hiện vật, ghi nhận dùng coupon | S01–S06 dùng API; X1 tra cứu coupon, X2 ghi nhận sản phẩm, số lượng và giá đã xác nhận |
 | Quản lý chuỗi/cửa hàng | Quản lý cửa hàng, catalog, tồn kho, chiến dịch và nhân viên theo quyền được cấp | Backend dùng `Membership.permission_role` và phạm vi chain/branch theo O-09 đã chốt |
 | Django Admin | Quản trị dữ liệu backend trong môi trường được cấp quyền | Đang có `/admin/`; không phải giao diện khách/thu ngân |
-| Hệ thống gợi ý | Đưa ra công thức đã lưu và được duyệt phù hợp với hàng tại chi nhánh | Không sinh công thức AI trực tiếp; recipe nguồn `ai` chỉ được công khai sau khi kiểm duyệt. POS không thuộc phạm vi tốt nghiệp |
+| Hệ thống gợi ý | Đưa ra công thức đã lưu và được duyệt phù hợp với hàng tại chi nhánh | Khi Gemini được cấu hình, AI xếp hạng công thức đã duyệt và tạo bản nháp riêng cho quản lý/biên tập viên. Bản nháp chỉ công khai sau khi được kiểm duyệt trong Django Admin; khi AI không khả dụng, hiển thị công thức đã duyệt từ PostgreSQL. POS không thuộc phạm vi tốt nghiệp |
 
 **Ranh giới quyền:** frontend có thể hiển thị vai trò nhưng không được là nguồn quyết định quyền. Backend kiểm tra `Membership` còn hiệu lực theo phạm vi chain/branch cho thao tác quản lý và dùng coupon; vai trò cũ bị thiếu không có quyền quản lý.
 
@@ -65,7 +65,7 @@ C01–C03 đọc chi nhánh, sản phẩm và lô qua API; C04 lấy lại công
 
 | Giai đoạn | Hiện có | Quyết định còn thiếu |
 |---|---|---|
-| Gợi ý công thức | React đọc recipe `ai`/`editorial` đã được duyệt và so nguyên liệu bắt buộc với lô còn hàng tại branch; không sinh AI mới | Quy trình tạo/kiểm duyệt nội dung và lựa chọn nhà cung cấp AI tương lai |
+| Gợi ý công thức | React đọc recipe `ai`/`editorial` đã được duyệt và so nguyên liệu bắt buộc với lô còn hàng tại branch; khi có cấu hình Gemini, AI xếp hạng các recipe này. Manager/editor có thể tạo bản nháp AI không công khai | Tiêu chí đánh giá chất lượng nội dung và trách nhiệm kiểm duyệt chi tiết vẫn cần nhóm dự án xác nhận |
 | Chọn bộ nguyên liệu | `RecipeSet` + `RecipeSetItem` lưu customer/branch/recipe/lot/quantity qua API, không giữ hàng | Quy tắc thay thế món và xử lý lô hết hàng sau khi chọn |
 | Tạo ưu đãi | Manager/editor lập nháp, cập nhật và công bố `CouponTemplate` theo branch và sản phẩm đích | Chính sách phê duyệt riêng nếu nhóm dự án yêu cầu ngoài ma trận quyền O-09 |
 | Lấy coupon | API cấp UUID theo bộ nguyên liệu và snapshot điều khoản, hiện giữ một coupon trên mỗi customer/template | Chính sách số lần nhận, khách vãng lai, thời hạn và hủy coupon |
@@ -85,7 +85,7 @@ C01–C03 đọc chi nhánh, sản phẩm và lô qua API; C04 lấy lại công
 | BR-03 | Khách tự chọn hàng tại cửa hàng và trình coupon tại quầy | UI/API mô tả rõ đây là mua tại cửa hàng; không có checkout online |
 | BR-04 | React gọi Django API cho các thao tác nghiệp vụ; server quyết định quyền và kết quả | Kiểm tra tạo bộ, phát hành coupon, xác minh/đổi tại quầy và đọc lại trạng thái từ PostgreSQL |
 | BR-05 | Manager quản lý cửa hàng, nhân viên, sản phẩm, tồn kho và chiến dịch; editor chỉ quản lý sản phẩm, tồn kho và chiến dịch; staff đọc thông tin thuộc phạm vi và xác minh/dùng coupon tại quầy | Backend từ chối vai trò không đủ quyền, khác branch/chain và Membership cũ thiếu role; ProductMaster dùng chung yêu cầu quyền chain-level |
-| BR-06 | Chỉ hiển thị công thức `editorial` hoặc `ai` đã được duyệt và đầy đủ; gợi ý theo nguyên liệu còn hàng ở branch | R1/R2/R3 không lộ recipe chưa duyệt; nút refresh chỉ đọc/làm mới dữ liệu đã lưu, không sinh AI mới |
+| BR-06 | Chỉ hiển thị công thức `editorial` hoặc `ai` đã được duyệt và đầy đủ; gợi ý theo nguyên liệu còn hàng ở branch | R1/R2/R3 không lộ recipe chưa duyệt; AI1 xếp hạng ID hợp lệ khi có dịch vụ Gemini và báo rõ khi dùng dữ liệu đã lưu; AI2 chỉ lưu bản nháp không công khai |
 | BR-07 | Chỉ tính KPI cửa hàng từ lần thu ngân đã xác nhận đủ hàng mua/giá/giảm giá; CO₂ dùng hệ số lưu tại lần xác nhận | Không đếm coupon mới cấp, record cũ thiếu dữ liệu hoặc lần dùng lặp; trả CO₂ unavailable nếu thiếu hệ số |
 
 ### Hành vi kỹ thuật hiện có, **chưa mặc nhiên là chính sách kinh doanh đã duyệt**
@@ -102,7 +102,7 @@ C01–C03 đọc chi nhánh, sản phẩm và lô qua API; C04 lấy lại công
 |---|---|---|
 | Đặt/nhận hàng | Khách đặt trước, tạo order, giữ tồn kho, lấy hàng theo đơn | **Bỏ khỏi phạm vi mới.** App `reservations` và model Order đã được gỡ khỏi runtime; không khôi phục |
 | Catalog, lô, tồn kho | Có thể dùng để kiểm tra khả năng đặt chỗ | **Giữ, cần điều chỉnh hợp đồng dữ liệu.** Hiển thị và quản lý hàng thực tế; coupon không trừ tồn kho |
-| Công thức/AI | Không phải trung tâm của order | **Giữ và làm rõ.** C04 đọc recipe đã duyệt từ PostgreSQL và không tự sinh nội dung AI mới |
+| Công thức/AI | Không phải trung tâm của order | **Giữ và làm rõ.** C04 đọc recipe đã duyệt từ PostgreSQL, nhận thứ tự AI khi dịch vụ được cấu hình; việc sinh bản nháp thuộc manager/editor và cần Django Admin duyệt trước khi công khai |
 | Recipe set | Thay cho giỏ/order? | **Giữ.** Backend tạo RecipeSet/Item do khách sở hữu, gắn branch/recipe và coupon; không đặt hàng hoặc giữ tồn kho |
 | Coupon | Có thể từng gắn với order | **Giữ.** API phát hành coupon gắn RecipeSet, lưu điều kiện tại thời điểm cấp và cho dùng một lần; chính sách số lần nhận còn mở |
 | Thu ngân/POS | Có thể phục vụ hoàn tất pickup/order | **Giữ xác minh coupon thủ công tại quầy; không tích hợp POS trong phạm vi tốt nghiệp.** |
@@ -141,7 +141,7 @@ Hợp đồng URI, payload, quyền và lỗi của các API đã có nằm tron
 | O-03 | Một khách được lấy bao nhiêu coupon cho một ưu đãi/bộ/ngày? Coupon có gắn cứng với RecipeSet không? | Unique constraint hiện có, phát hành idempotent |
 | O-04 | Thời hạn coupon, cửa hàng áp dụng, hủy/đổi cửa hàng, hết hàng và điều kiện dùng lại là gì? | Backend snapshot, S05 và trạng thái C07–C08 |
 | O-05 | **Đã chốt một phần:** đăng ký customer bằng email/mật khẩu; xem sản phẩm/công thức công khai, tạo/lưu RecipeSet và lấy coupon cần đăng nhập. Chính sách guest/social login và thời điểm lưu bản nháp phía React còn mở. | Auth, dữ liệu khách, API và model |
-| O-06 | **Đã chốt một phần:** chỉ công khai recipe `editorial` hoặc `ai` đã được duyệt và đầy đủ; refresh lấy/sắp xếp recipe đã lưu theo hàng còn tại branch, không gọi AI thật trong Phase 3.1. Quy trình tạo/kiểm duyệt nội dung và AI provider tương lai còn mở. | C04, `Recipe.source`, độ tin cậy nội dung |
+| O-06 | **Đã chốt một phần:** chỉ công khai recipe `editorial` hoặc `ai` đã được duyệt và đầy đủ. Phase 3.3B cho phép Gemini xếp hạng recipe từ hàng còn tại branch và manager/editor tạo bản nháp AI riêng; bản nháp cần Django Admin duyệt trước khi công khai. Khi dịch vụ không sẵn sàng, hiển thị recipe đã lưu với nhãn rõ ràng. Tiêu chí kiểm duyệt nội dung chi tiết vẫn cần nhóm dự án chốt. | C04, `Recipe.source`, độ tin cậy nội dung |
 | O-07 | **Đã chốt một phần:** thu ngân đối chiếu thủ công sản phẩm khách mua; trách nhiệm khi sai/thiếu món và quy trình ngoại lệ vẫn cần quyết định. | S05, audit, quyền và chống gian lận |
 | O-08 | **Đã chốt một phần:** không tích hợp POS trong phạm vi tốt nghiệp; thời điểm xác nhận, xử lý lỗi mạng, hoàn tác và đối soát ngoại lệ vẫn cần quyết định. | Tính đúng giao dịch, endpoint redeem, yêu cầu vận hành |
 | O-09 | **Đã chốt:** sản phẩm mới cần JAN; dữ liệu cũ thiếu JAN được giữ. Manager quản lý cửa hàng/nhân viên/sản phẩm/tồn kho/chiến dịch; editor quản lý sản phẩm/tồn kho/chiến dịch; staff đọc dữ liệu trong phạm vi và xác minh/dùng coupon. Membership phải active, tôn trọng phạm vi branch/chain; ProductMaster dùng chung chỉ được ghi bởi manager/editor cấp chain. Vai trò cũ rỗng không có quyền quản lý. | S02/S02-B/S04/S06, Membership và API |
@@ -154,7 +154,7 @@ Project Owner cho phép tiếp tục phát triển kỹ thuật trong khi các p
 
 Phase 3.2 kết nối 17 màn hình React với Django/PostgreSQL và kiểm tra luồng từ bộ nguyên liệu đến thu ngân trong cơ sở dữ liệu tích hợp. Các phần chính sách còn mở cần nhóm dự án chốt trước khi phát hành chính thức; dữ liệu thử không chứng minh giao dịch mua ngoài đời đã hoàn tất.
 
-**Bất biến không được hoãn:** xác thực, phân quyền server-side, toàn vẹn dữ liệu, transaction/idempotency và chống dùng coupon lặp. Việc lấy coupon không giữ hoặc trừ hàng; không khôi phục order/reservation/pickup. Không tuyên bố có POS hoặc dịch vụ AI trực tiếp.
+**Bất biến không được hoãn:** xác thực, phân quyền server-side, toàn vẹn dữ liệu, transaction/idempotency và chống dùng coupon lặp. Việc lấy coupon không giữ hoặc trừ hàng; không khôi phục order/reservation/pickup. Không tuyên bố có POS hoặc đã gọi AI trực tiếp khi nhà cung cấp chưa được cấu hình và xác minh.
 
 ## Phụ lục — Bằng chứng và tài liệu cần đồng bộ sau khi duyệt
 
