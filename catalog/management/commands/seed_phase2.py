@@ -129,6 +129,9 @@ RECIPE_STEPS = {
 }
 
 
+DEMO_CO2_FACTOR_KG_PER_KG = Decimal('2.12')
+
+
 class Command(BaseCommand):
     help = 'Seed fictional supermarket data in the isolated integration PostgreSQL database.'
 
@@ -158,7 +161,10 @@ class Command(BaseCommand):
                 user.save(update_fields=['password'])
         Profile.objects.get_or_create(user=customer, defaults={'role': 'customer'})
         Profile.objects.get_or_create(user=staff, defaults={'role': 'shop'})
-        chain, _ = Chain.objects.get_or_create(name='青空マート（架空）')
+        chain, _ = Chain.objects.get_or_create(
+            name='青空マート（架空）',
+            defaults={'co2_factor_kg_per_kg': DEMO_CO2_FACTOR_KG_PER_KG},
+        )
         shibuya, _ = Branch.objects.get_or_create(
             chain=chain, name='渋谷店（架空）',
             defaults={'address': '東京都渋谷区・架空住所', 'store_code': 'DEMO-SHIBUYA', 'partner_type': 'supermarket'},
@@ -303,7 +309,10 @@ class Command(BaseCommand):
 
     def seed_extended_catalogue(self, *, chain, shibuya, shinjuku, today):
         """Add discoverable demo data without touching historical lots or purchases."""
-        second_chain, _ = Chain.objects.get_or_create(name='みどり食品館（架空）')
+        second_chain, _ = Chain.objects.get_or_create(
+            name='みどり食品館（架空）',
+            defaults={'co2_factor_kg_per_kg': DEMO_CO2_FACTOR_KG_PER_KG},
+        )
         yokohama, _ = Branch.objects.get_or_create(
             chain=second_chain, name='横浜店（架空）',
             defaults={'address': '神奈川県横浜市・架空住所', 'store_code': 'DEMO-YOKOHAMA',

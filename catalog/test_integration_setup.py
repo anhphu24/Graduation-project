@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,7 +23,7 @@ from .management.commands.provision_integration_accounts import (
     ACCOUNT_EMAILS, Command as ProvisionCommand, load_passwords, validate_target,
 )
 from .management.commands.seed_phase2 import (
-    Command as SeedCommand, DEMO_RECIPES, SECOND_CHAIN_RECIPES,
+    Command as SeedCommand, DEMO_CO2_FACTOR_KG_PER_KG, DEMO_RECIPES, SECOND_CHAIN_RECIPES,
 )
 
 
@@ -82,6 +83,10 @@ class IntegrationAccountTests(TestCase):
         self.assertEqual(ProductMaster.objects.filter(chain__in=chains).count(), 40)
         self.assertEqual(Recipe.objects.filter(title__in=recipe_titles, is_customer_approved=True).count(), 13)
         self.assertEqual(branches.count(), 3)
+        self.assertEqual(
+            set(chains.values_list('co2_factor_kg_per_kg', flat=True)),
+            {DEMO_CO2_FACTOR_KG_PER_KG},
+        )
         self.assertEqual(CouponRedemption.objects.filter(coupon__customer__username='demo_customer_phase2').count(), 1)
         self.assertEqual(CouponTemplate.objects.filter(code__startswith='DEMO33-').count(), 6)
         for recipe in Recipe.objects.filter(title__endswith='（架空）'):
@@ -96,7 +101,12 @@ class IntegrationAccountTests(TestCase):
 
         counts = (ProductMaster.objects.count(), StoreLot.objects.count(), Recipe.objects.count(),
                   RecipeStep.objects.count(), CouponTemplate.objects.count(), CouponRedemption.objects.count())
+        custom_chain = chains.get(name='青空マート（架空）')
+        custom_chain.co2_factor_kg_per_kg = Decimal('3.0000')
+        custom_chain.save(update_fields=['co2_factor_kg_per_kg'])
         SeedCommand().seed()
+        custom_chain.refresh_from_db()
+        self.assertEqual(custom_chain.co2_factor_kg_per_kg, Decimal('3.0000'))
         self.assertEqual(
             counts,
             (ProductMaster.objects.count(), StoreLot.objects.count(), Recipe.objects.count(),
