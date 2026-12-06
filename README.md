@@ -87,7 +87,7 @@ $env:FOOD_RESCUE_PG_USER = 'food_rescue_dev'
 
 起動後は `http://127.0.0.1:8000/admin/` で Django Admin にアクセスできます。開発環境では `http://127.0.0.1:8000/api/docs/` から API 仕様を確認できます。
 
-統合用 DB には、架空のレシピセットとレジ確認までを含むデモデータを投入できます。`seed_phase2` は再実行時に既存レコードを重複作成しません。画面で使用する利用者・管理者・編集者・スタッフのテストアカウントは、Git 管理外の JSON ファイルを `FOOD_RESCUE_INTEGRATION_CREDENTIALS_FILE` に指定し、`provision_integration_accounts` で一度だけ登録します。JSON には `customer`、`manager`、`editor`、`staff` の各パスワードを設定します。パスワードを README や Git に記載しないでください。既存の未承認レシピを自動承認しません。
+統合用 DB には、架空のレシピセットとレジ確認までを含むデモデータを投入できます。現在の初期データは架空の２チェーン・３店舗、商品40件、承認済みレシピ13件、複数の在庫ロットとクーポン条件を収録します。既存データを残したまま投入でき、`seed_phase2` の再実行は同じ商品・レシピ・利用履歴を重複作成しません。在庫の期限が過ぎた場合は、既存ロットを改変せず新しいデモ用ロットを追加するため、在庫ロットの総数は実行日によって変わります。画面で使用する利用者・管理者・編集者・スタッフのテストアカウントは、Git 管理外の JSON ファイルを `FOOD_RESCUE_INTEGRATION_CREDENTIALS_FILE` に指定し、`provision_integration_accounts` で一度だけ登録します。JSON には `customer`、`manager`、`editor`、`staff` の各パスワードを設定します。パスワードを README や Git に記載しないでください。既存の未承認レシピを自動承認しません。
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py seed_phase2
