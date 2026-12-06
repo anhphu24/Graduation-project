@@ -22,6 +22,25 @@ def env_list(name, default=''):
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def load_local_env(path):
+    """Load simple KEY=VALUE entries without overriding process environment."""
+    if not path.is_file():
+        return
+    for line_number, raw_line in enumerate(path.read_text(encoding='utf-8-sig').splitlines(), 1):
+        line = raw_line.strip()
+        if not line or line.startswith('#'):
+            continue
+        key, separator, value = line.partition('=')
+        key = key.strip()
+        if not separator or not key.isascii() or not key.isidentifier():
+            raise ImproperlyConfigured(f'Invalid .env entry on line {line_number}.')
+        os.environ.setdefault(key, value.strip())
+
+
+load_local_env(BASE_DIR / '.env')
+
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'dev-only-change-me-before-production')
 DEBUG = env_bool('DJANGO_DEBUG', True)
 ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', '127.0.0.1,localhost')

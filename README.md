@@ -59,11 +59,12 @@ PostgreSQL を使用します。5 つの Django アプリにあるドメイン�
 
 ## 開発環境・環境変数
 
-開発用設定は `config.settings_greenfield`、URL 設定は `config.urls_greenfield` です。接続先はローカルの指定された PostgreSQL 開発データベースに制限されています。フロントエンド統合には既存のアプリケーション DB と分離した `food_rescue_integration_dev` を使用します。`.env.example` は変数名の例であり、Django が自動で読み込むファイルではありません。実際のパスワードや秘密鍵を Git に登録しないでください。
+開発用設定は `config.settings_greenfield`、URL 設定は `config.urls_greenfield` です。接続先はローカルの指定された PostgreSQL 開発データベースに制限されています。フロントエンド統合には既存のアプリケーション DB と分離した `food_rescue_integration_dev` を使用します。`.env.example` をコピーしたリポジトリ直下の `.env` は Django 起動時に自動で読み込まれます。既に設定されたプロセス環境変数が優先されます。`.env.integration.local` は設定の自動読み込み対象に含めず、そのまま保持します。両ローカルファイルは Git の対象外です。実際のパスワードや秘密鍵を Git に登録しないでください。
 
 Windows PowerShell でこのリポジトリのルートから設定します。PostgreSQL のパスワードはユーザー専用の `%APPDATA%\postgresql\pgpass.conf` または一時的な環境変数で管理してください。
 
 ```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 $env:FOOD_RESCUE_DB_TARGET = 'integration_dev'
@@ -75,7 +76,9 @@ $env:FOOD_RESCUE_PG_USER = 'food_rescue_dev'
 
 `DJANGO_SECRET_KEY`、`DJANGO_DEBUG`、`DJANGO_ALLOWED_HOSTS` も環境に応じて設定します。値とその他の変数は `.env.example` を参照してください。
 
-AI を利用する場合、運用者が無料枠とモデルへのアクセスを確認した上で、Git 管理外の環境に `FOOD_RESCUE_AI_PROVIDER=gemini`、`FOOD_RESCUE_AI_MODEL=gemini-3.5-flash-lite`、`GEMINI_API_KEY` を設定します。`FOOD_RESCUE_AI_TIMEOUT_SECONDS` は 1～30 秒です。未設定時は外部リクエストを送信しません。AI への入力は店舗の公開商品・価格・期限と承認済みレシピ候補に限定し、利用者の個人情報を送信しません。生成した下書きは構造と商品参照を検証しますが、食品安全性や内容の妥当性を自動保証しません。Django Admin の担当者が確認してから公開します。連続した同一生成依頼はローカルキャッシュで抑制します。複数サーバープロセス間での重複防止は保証していません。
+AI を利用する場合、運用者が無料枠とモデルへのアクセスを確認した上で、Git 管理外の `.env` に `FOOD_RESCUE_AI_PROVIDER=gemini`、`FOOD_RESCUE_AI_MODEL=gemini-3.5-flash-lite`、`GEMINI_API_KEY` を設定します。鍵を変更した後は Django を再起動します。`FOOD_RESCUE_AI_TIMEOUT_SECONDS` は 1～30 秒です。鍵が空の場合は外部リクエストを送信しません。AI への入力は店舗の公開商品・価格・期限と承認済みレシピ候補に限定し、利用者の個人情報を送信しません。生成した下書きは構造と商品参照を検証しますが、食品安全性や内容の妥当性を自動保証しません。Django Admin の担当者が確認してから公開します。連続した同一生成依頼はローカルキャッシュで抑制します。複数サーバープロセス間での重複防止は保証していません。
+
+店舗ダッシュボードの CO₂ 削減量は推計値です。チェーンの `co2_factor_kg_per_kg` は Django Admin で設定し、レジ担当者が確認した対象商品の重量に乗じます。利用時の係数と商品重量を記録するため、後から係数や商品マスターを変更しても過去の集計値は変わりません。係数がない食品ロス削減対象商品の購入記録を含む場合は CO₂ 値を表示せず、食品ロス削減量・関連売上高・利用件数は引き続き表示します。初期データに科学的根拠のない係数は設定しません。
 
 ## 環境構築・起動方法
 

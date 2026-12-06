@@ -47,6 +47,37 @@ class DashboardApiTests(CouponFixture, TestCase):
         self.assertEqual(result['food_waste_reduction_kg'], '0.40000')
         self.assertEqual(result['related_sales_revenue_yen'], '252.00')
 
+    def test_co2_estimate_uses_factor_snapshot_from_cashier_confirmation(self):
+        token = self.issue().data['token']
+        self.assertEqual(self.staff_client.post(
+            self.redeem_url(token), self.redemption_payload(), format='json',
+        ).status_code, 201)
+        redemption = CouponRedemption.objects.get(coupon__token=token)
+        self.assertEqual(redemption.co2_factor_snapshot, Decimal('2.1250'))
+
+        self.chain.co2_factor_kg_per_kg = Decimal('3.0000')
+        self.chain.save(update_fields=['co2_factor_kg_per_kg'])
+        result = self.dashboard().data
+        self.assertEqual(result['food_waste_reduction_kg'], '0.40000')
+        self.assertEqual(result['co2_reduction_kg'], '0.850000')
+        self.assertTrue(result['co2_available'])
+
+    def test_purchased_optional_target_contributes_to_co2_estimate(self):
+        token = self.issue().data['token']
+        payload = self.redemption_payload(items=[
+            {'recipe_set_item_id': self.item.pk, 'verified_quantity': 2,
+             'confirmed_unit_price': '151.00'},
+            {'recipe_set_item_id': self.optional_item.pk, 'verified_quantity': 1,
+             'confirmed_unit_price': '50.00'},
+        ])
+        self.assertEqual(self.staff_client.post(
+            self.redeem_url(token), payload, format='json',
+        ).status_code, 201)
+        result = self.dashboard().data
+        self.assertEqual(result['food_waste_reduction_kg'], '0.70000')
+        self.assertEqual(result['co2_reduction_kg'], '1.487500')
+        self.assertEqual(result['related_sales_revenue_yen'], '302.00')
+
     def test_incomplete_legacy_redemption_and_issued_only_coupon_are_excluded(self):
         now = timezone.now()
         legacy = CustomerCoupon.objects.create(

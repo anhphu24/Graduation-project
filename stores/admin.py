@@ -5,6 +5,7 @@ from .models import Branch, Chain, Membership
 
 @admin.register(Chain)
 class ChainAdmin(admin.ModelAdmin):
+    list_display = ("name", "co2_factor_kg_per_kg")
     search_fields = ("name",)
 
 
