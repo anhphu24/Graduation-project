@@ -14,15 +14,34 @@ from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
 from catalog.models import ProductMaster, StoreLot
-from stores.models import Branch, Membership
+from coupons.models import CouponRedemption, CouponTargetProduct, CouponTemplate, RedemptionItem
+from recipes.models import Recipe, RecipeIngredient, RecipeStep
+from stores.models import Branch, Chain, Membership
 
 from .management.commands.provision_integration_accounts import (
     ACCOUNT_EMAILS, Command as ProvisionCommand, load_passwords, validate_target,
 )
-from .management.commands.seed_phase2 import Command as SeedCommand
+from .management.commands.seed_phase2 import (
+    Command as SeedCommand, DEMO_RECIPES, SECOND_CHAIN_RECIPES,
+)
 
 
 class IntegrationSetupGuardTests(SimpleTestCase):
+    def test_seed_command_rejects_phase2_application_database(self):
+        with patch.dict(os.environ, {'FOOD_RESCUE_DB_TARGET': 'phase2_dev'}):
+            with patch.dict(settings.DATABASES['default'], {'NAME': 'food_rescue_phase2_dev'}):
+                with patch.object(SeedCommand, 'seed') as seed:
+                    with self.assertRaises(CommandError):
+                        SeedCommand().handle()
+                    seed.assert_not_called()
+
+    def test_seed_command_accepts_only_integration_database(self):
+        with patch.dict(os.environ, {'FOOD_RESCUE_DB_TARGET': 'integration_dev'}):
+            with patch.dict(settings.DATABASES['default'], {'NAME': 'food_rescue_integration_dev'}):
+                with patch.object(SeedCommand, 'seed') as seed:
+                    SeedCommand().handle()
+                    seed.assert_called_once_with()
+
     def test_provision_rejects_existing_application_database(self):
         with patch.dict(os.environ, {
             'FOOD_RESCUE_DB_TARGET': 'phase2_dev',
@@ -53,6 +72,43 @@ class IntegrationSetupGuardTests(SimpleTestCase):
 
 
 class IntegrationAccountTests(TestCase):
+    def test_extended_seed_is_complete_idempotent_and_preserves_redemptions(self):
+        SeedCommand().seed()
+        chains = Chain.objects.filter(name__in=('青空マート（架空）', 'みどり食品館（架空）'))
+        branches = Branch.objects.filter(chain__in=chains)
+        recipe_titles = ['トマトと豆腐のサラダ（架空）'] + [
+            f'{title}（架空）' for title, _ in (*DEMO_RECIPES, *SECOND_CHAIN_RECIPES)
+        ]
+        self.assertEqual(ProductMaster.objects.filter(chain__in=chains).count(), 40)
+        self.assertEqual(Recipe.objects.filter(title__in=recipe_titles, is_customer_approved=True).count(), 13)
+        self.assertEqual(branches.count(), 3)
+        self.assertEqual(CouponRedemption.objects.filter(coupon__customer__username='demo_customer_phase2').count(), 1)
+        self.assertEqual(CouponTemplate.objects.filter(code__startswith='DEMO33-').count(), 6)
+        for recipe in Recipe.objects.filter(title__endswith='（架空）'):
+            self.assertGreaterEqual(RecipeIngredient.objects.filter(recipe=recipe).count(), 2)
+            self.assertGreaterEqual(RecipeStep.objects.filter(recipe=recipe).count(), 1)
+        for recipe in Recipe.objects.filter(title__in=[f'{title}（架空）' for title, _ in
+                                                         (*DEMO_RECIPES, *SECOND_CHAIN_RECIPES)]):
+            self.assertEqual(RecipeStep.objects.filter(recipe=recipe).count(), 3)
+            self.assertNotIn('手順に沿って調理する', recipe.instructions)
+        for template in CouponTemplate.objects.filter(code__startswith='DEMO33-'):
+            self.assertEqual(CouponTargetProduct.objects.filter(template=template, required=True).count(), 3)
+
+        counts = (ProductMaster.objects.count(), StoreLot.objects.count(), Recipe.objects.count(),
+                  RecipeStep.objects.count(), CouponTemplate.objects.count(), CouponRedemption.objects.count())
+        SeedCommand().seed()
+        self.assertEqual(
+            counts,
+            (ProductMaster.objects.count(), StoreLot.objects.count(), Recipe.objects.count(),
+             RecipeStep.objects.count(), CouponTemplate.objects.count(), CouponRedemption.objects.count()),
+        )
+
+        # Rerunning the seed must not redeem an existing coupon whose test redemption was removed.
+        RedemptionItem.objects.all().delete()
+        CouponRedemption.objects.all().delete()
+        SeedCommand().seed()
+        self.assertEqual(CouponRedemption.objects.count(), 0)
+
     def test_seed_restores_demo_recipe_stock_without_changing_expired_lots(self):
         SeedCommand().seed()
         tomato = ProductMaster.objects.get(name='トマト')

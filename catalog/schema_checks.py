@@ -11,7 +11,7 @@ from django.utils import timezone
 from stores.models import Branch, Chain
 
 from .models import ProductImage, ProductMaster, StoreLot
-from .management.commands.seed_phase2 import Command as SeedCommand
+from .management.commands.seed_phase2 import Command as SeedCommand, DEMO_RECIPES, SECOND_CHAIN_RECIPES
 from coupons.models import CouponRedemption, CouponTargetProduct, CouponTemplate, CustomerCoupon, RedemptionItem
 from recipes.models import RecipeSet, RecipeSetItem, RecipeStep, SavedRecipe
 
@@ -64,19 +64,25 @@ class SeedConsistencyTests(TestCase):
         command = SeedCommand()
         command.seed()
         command.seed()
-        self.assertEqual(Chain.objects.count(), 1)
-        self.assertEqual(Branch.objects.count(), 2)
-        self.assertEqual(ProductMaster.objects.count(), 3)
-        self.assertEqual(StoreLot.objects.count(), 6)
-        self.assertEqual(RecipeSet.objects.count(), 1)
-        self.assertEqual(RecipeSetItem.objects.count(), 2)
-        self.assertEqual(CouponTemplate.objects.count(), 2)
-        self.assertEqual(CouponTargetProduct.objects.count(), 2)
-        self.assertEqual(CustomerCoupon.objects.count(), 1)
-        self.assertEqual(CouponRedemption.objects.count(), 1)
-        self.assertEqual(RedemptionItem.objects.count(), 2)
-        self.assertEqual(RecipeStep.objects.count(), 1)
-        self.assertEqual(SavedRecipe.objects.count(), 1)
+        chains = Chain.objects.filter(name__in=('青空マート（架空）', 'みどり食品館（架空）'))
+        branches = Branch.objects.filter(chain__in=chains)
+        customer = get_user_model().objects.get(username='demo_customer_phase2')
+        recipe_titles = ['トマトと豆腐のサラダ（架空）'] + [
+            f'{title}（架空）' for title, _ in (*DEMO_RECIPES, *SECOND_CHAIN_RECIPES)
+        ]
+        self.assertEqual(chains.count(), 2)
+        self.assertEqual(branches.count(), 3)
+        self.assertEqual(ProductMaster.objects.filter(chain__in=chains).count(), 40)
+        self.assertGreaterEqual(StoreLot.objects.filter(branch__in=branches).count(), 72)
+        self.assertEqual(RecipeSet.objects.filter(customer=customer).count(), 1)
+        self.assertEqual(RecipeSetItem.objects.filter(recipe_set__customer=customer).count(), 2)
+        self.assertEqual(CouponTemplate.objects.filter(branch__in=branches).count(), 8)
+        self.assertEqual(CouponTargetProduct.objects.filter(template__branch__in=branches).count(), 20)
+        self.assertEqual(CustomerCoupon.objects.filter(customer=customer).count(), 1)
+        self.assertEqual(CouponRedemption.objects.filter(coupon__customer=customer).count(), 1)
+        self.assertEqual(RedemptionItem.objects.filter(redemption__coupon__customer=customer).count(), 2)
+        self.assertEqual(RecipeStep.objects.filter(recipe__title__in=recipe_titles).count(), 37)
+        self.assertEqual(SavedRecipe.objects.filter(customer=customer).count(), 1)
         self.assertEqual(
             get_user_model().objects.get(username='demo_customer_phase2').email,
             'demo.customer@example.test',
