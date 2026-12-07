@@ -166,7 +166,7 @@ Phase 3.2 kết nối 17 màn hình React với Django/PostgreSQL và kiểm tra
 
 ## Phụ lục — Bằng chứng và tài liệu cần đồng bộ sau khi duyệt
 
-- Frontend: [SCREEN_MAPPING.md](https://github.com/anhphu24/food-rescue-frontend/blob/main/docs/SCREEN_MAPPING.md), [AppContext.tsx](https://github.com/anhphu24/food-rescue-frontend/blob/main/src/context/AppContext.tsx), [foodRescueLogic.ts](https://github.com/anhphu24/food-rescue-frontend/blob/main/src/utils/foodRescueLogic.ts), and the 17 screens in the frontend repository. These links target the repository after publication; the local integration branch contains the current files.
+- Frontend development branch: [SCREEN_MAPPING.md](https://github.com/anhphu24/food-rescue-frontend/blob/master/docs/SCREEN_MAPPING.md), [AppContext.tsx](https://github.com/anhphu24/food-rescue-frontend/blob/master/src/context/AppContext.tsx), [foodRescueLogic.ts](https://github.com/anhphu24/food-rescue-frontend/blob/master/src/utils/foodRescueLogic.ts), and the 17 screens in the frontend repository. `main` is the owner-approved official branch.
 - Backend: [`catalog/models.py`](../catalog/models.py), [`recipes/models.py`](../recipes/models.py), [`coupons/models.py`](../coupons/models.py), [`coupons/services.py`](../coupons/services.py), [`stores/permissions.py`](../stores/permissions.py), [`config/urls_greenfield.py`](../config/urls_greenfield.py), [`docs/database/`](database/README.md).
 - Hướng dẫn dự án hiện nằm trong [`AGENTS.md`](../AGENTS.md). Các hướng dẫn skill lịch sử vẫn ở checkout monorepo baseline; chúng không định nghĩa quy tắc nghiệp vụ đã duyệt.
 - [`.ai-team/PROJECT_MEMORY.md`](../.ai-team/PROJECT_MEMORY.md) ghi các mốc kỹ thuật đã kiểm chứng và các giới hạn của môi trường tích hợp.

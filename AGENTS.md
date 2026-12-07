@@ -1,6 +1,7 @@
 # Food Rescue backend instructions
 
 - This repository owns only Django, PostgreSQL domain code, migrations, Admin, backend tests and backend documentation. The independent frontend is https://github.com/anhphu24/food-rescue-frontend.
+- Branch policy: `master` is the active development branch and tracks `origin/master`. Commit and push verified development work there. `main` remains the owner-approved default branch; promote `master` to `main` only through a Pull Request approved by the Project Owner. Never push directly to `main`.
 - Read README.md, docs/BUSINESS_REQUIREMENTS.md and .ai-team/PROJECT_MEMORY.md before changing behavior. O-01, O-02 and O-09 are confirmed; preserve the deferred parts of O-03 through O-11.
 - Use config.settings_greenfield and the guarded local PostgreSQL databases for development. Keep real credentials, data, SQLite checkpoints and generated files out of Git.
 - Preserve server-side authentication, Membership authorization, integrity, transactions and coupon reuse protection. Coupon acquisition does not hold inventory. Do not restore order, reservation or pickup behavior.
