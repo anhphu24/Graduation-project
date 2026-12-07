@@ -26,7 +26,8 @@ class RecipeStepReviewInline(admin.TabularInline):
 
 @admin.register(Recipe)
 class RecipeAdmin(admin.ModelAdmin):
-    list_display = ('id', 'title', 'source', 'is_customer_approved', 'created_at')
-    list_filter = ('source', 'is_customer_approved')
+    list_display = ('id', 'title', 'source', 'origin_kind', 'cuisine',
+                    'is_customer_approved', 'created_at')
+    list_filter = ('source', 'origin_kind', 'is_customer_approved')
     search_fields = ('title',)
     inlines = (RecipeIngredientReviewInline, RecipeStepReviewInline)

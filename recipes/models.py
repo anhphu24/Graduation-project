@@ -9,10 +9,21 @@ class Recipe(models.Model):
         AI = 'ai', 'AI suggestion'
         EDITORIAL = 'editorial', 'Editorial'
 
+    class OriginKind(models.TextChoices):
+        DISCOVERED = 'discovered', 'Verified external reference'
+        ADAPTED = 'adapted', 'AI adaptation of a referenced recipe'
+        AI_ORIGINAL = 'ai_original', 'Original AI draft'
+
     title = models.CharField(max_length=180)
     description = models.TextField(blank=True)
     instructions = models.TextField()
     source = models.CharField(max_length=12, choices=Source.choices)
+    origin_kind = models.CharField(max_length=20, choices=OriginKind.choices, null=True, blank=True)
+    cuisine = models.CharField(max_length=80, null=True, blank=True)
+    original_dish_name = models.CharField(max_length=180, null=True, blank=True)
+    reference_title = models.CharField(max_length=180, null=True, blank=True)
+    reference_url = models.URLField(max_length=500, null=True, blank=True)
+    reference_license = models.CharField(max_length=80, null=True, blank=True)
     is_customer_approved = models.BooleanField(default=False)
     generated_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -28,6 +39,22 @@ class Recipe(models.Model):
             models.CheckConstraint(condition=Q(cook_minutes__gte=0), name='recipes_cook_minutes_nonnegative'),
             models.CheckConstraint(condition=Q(servings__gt=0), name='recipes_servings_positive'),
         ]
+
+    def clean(self):
+        super().clean()
+        if self.is_customer_approved and self.origin_kind in {
+            self.OriginKind.DISCOVERED, self.OriginKind.ADAPTED,
+        }:
+            missing = [
+                field for field in ('original_dish_name', 'reference_title',
+                                    'reference_url', 'reference_license')
+                if not (getattr(self, field) or '').strip()
+            ]
+            if missing:
+                raise ValidationError({
+                    field: 'Referenced recipes require verified attribution before approval.'
+                    for field in missing
+                })
 
     def __str__(self):
         return self.title

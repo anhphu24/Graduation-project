@@ -27,6 +27,8 @@ class RecipeSummarySerializer(serializers.ModelSerializer):
     class Meta:
         model = Recipe
         fields = ('id', 'title', 'subtitle', 'description', 'source',
+                  'origin_kind', 'cuisine', 'original_dish_name',
+                  'reference_title', 'reference_url', 'reference_license',
                   'cook_minutes', 'servings', 'difficulty', 'category_tag', 'created_at')
 
 

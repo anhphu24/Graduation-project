@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.core.exceptions import ValidationError as ModelValidationError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -14,6 +15,7 @@ from rest_framework.test import APIClient
 from accounts.models import Profile
 from catalog.models import ProductMaster, StoreLot
 from recipes.ai_service import InvalidAIResponse, ProviderUnavailable, _provider, validate_draft
+from recipes.discovery import DiscoveryUnavailable
 from recipes.models import Recipe, RecipeIngredient, RecipeStep
 from stores.models import Branch, Chain, Membership
 
@@ -49,6 +51,7 @@ class AIRecipeApiTests(TestCase):
         self.client = APIClient()
         self.recommend_url = f'/api/v1/branches/{self.branch.pk}/recipes/ai/recommendations'
         self.draft_url = f'/api/v1/branches/{self.branch.pk}/recipes/ai/drafts'
+        self.discovery_url = f'/api/v1/branches/{self.branch.pk}/recipes/discoveries'
 
     def make_lot(self, branch, product, code, **changes):
         data = dict(branch=branch, product=product, lot_code=code, quantity=3,
@@ -159,6 +162,7 @@ class AIRecipeApiTests(TestCase):
         self.assertFalse(response.data['is_customer_approved'])
         recipe = Recipe.objects.get(pk=response.data['id'])
         self.assertEqual(recipe.source, Recipe.Source.AI)
+        self.assertEqual(recipe.origin_kind, Recipe.OriginKind.AI_ORIGINAL)
         self.assertIsNotNone(recipe.generated_at)
         self.assertEqual(recipe.steps.count(), 1)
         self.assertEqual(self.client.get(f'/api/v1/recipes/{recipe.pk}').status_code, 404)
@@ -262,3 +266,122 @@ class AIRecipeApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'トマト')
         self.assertContains(response, '十分に加熱する。')
+
+    @patch('recipes.discovery._get_json')
+    def test_discovery_prioritizes_japanese_and_keeps_international_references(self, fetch):
+        def catalogue(host, parameters):
+            if 'list' in parameters:
+                title = '料理本/トマトパスタ' if host.startswith('ja.') else 'Cookbook:Italian Tomato Soup'
+                return {'search': [{'pageid': 41 if host.startswith('ja.') else 42,
+                                    'title': title}]}
+            title = '料理本/トマトパスタ' if host.startswith('ja.') else 'Cookbook:Italian Tomato Soup'
+            return {'pages': [{'pageid': 41 if host.startswith('ja.') else 42,
+                               'title': title,
+                               'fullurl': 'https://' + host + '/wiki/' +
+                                          ('料理本/トマトパスタ' if host.startswith('ja.')
+                                           else 'Cookbook:Italian_Tomato_Soup'),
+                               'revisions': [{'slots': {'main': {'content':
+                                   '材料 作り方' if host.startswith('ja.')
+                                   else 'Ingredients Procedure'}}}]}]}
+        fetch.side_effect = catalogue
+        self.client.force_authenticate(user=self.customer)
+        response = self.client.get(self.discovery_url, {'product_ids': str(self.product.pk)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data['references']), 2)
+        self.assertTrue(response.data['references'][0]['source_url'].startswith(
+            'https://ja.wikibooks.org/wiki/'))
+        self.assertEqual(response.data['references'][1]['cuisine'], 'イタリア')
+        self.assertEqual(response.data['references'][1]['search_product_id'], self.product.pk)
+
+    @patch('recipes.discovery._get_json')
+    def test_discovery_drops_fabricated_urls_and_title_mismatches(self, fetch):
+        def catalogue(host, parameters):
+            if 'list' in parameters:
+                return {'search': [{'pageid': 41, 'title': '料理本/トマト料理'
+                                    if host.startswith('ja.') else 'Cookbook:Tomato Soup'}]}
+            return {'pages': [{'pageid': 41,
+                               'title': '料理本/トマト料理' if host.startswith('ja.')
+                               else 'Cookbook:Different Dish',
+                               'fullurl': 'https://fake.example/wiki/料理本/トマト料理',
+                               'revisions': [{'slots': {'main': {'content':
+                                   '材料 作り方' if host.startswith('ja.')
+                                   else 'Ingredients Procedure'}}}]}]}
+        fetch.side_effect = catalogue
+        self.client.force_authenticate(user=self.customer)
+        response = self.client.get(self.discovery_url, {'product_ids': str(self.product.pk)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['references'], [])
+        self.assertIsNotNone(response.data['message'])
+
+    @patch('recipes.discovery._get_json')
+    def test_discovery_excludes_ingredient_and_technique_articles(self, fetch):
+        def catalogue(host, parameters):
+            japanese = host.startswith('ja.')
+            title = '料理本/切る' if japanese else 'Cookbook:Cabbage'
+            if 'list' in parameters:
+                return {'search': [{'pageid': 41, 'title': title}]}
+            return {'pages': [{'pageid': 41, 'title': title,
+                               'fullurl': 'https://' + host + '/wiki/' + title,
+                               'revisions': [{'slots': {'main': {'content':
+                                   '包丁の使い方' if japanese else 'About cabbage'}}}]}]}
+        fetch.side_effect = catalogue
+        self.client.force_authenticate(user=self.customer)
+        response = self.client.get(self.discovery_url, {'product_ids': str(self.product.pk)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['references'], [])
+
+    @patch('recipes.discovery._get_json')
+    def test_discovery_rejects_expired_inventory_without_external_requests(self, fetch):
+        self.lot.expiry_date = timezone.localdate() - timedelta(days=1)
+        self.lot.save(update_fields=['expiry_date'])
+        self.client.force_authenticate(user=self.customer)
+        response = self.client.get(self.discovery_url, {'product_ids': str(self.product.pk)})
+        self.assertEqual(response.status_code, 400)
+        fetch.assert_not_called()
+
+    @patch('recipes.discovery._get_json', side_effect=DiscoveryUnavailable('offline'))
+    @patch('recipes.ai_service._provider', side_effect=ProviderUnavailable('offline'))
+    def test_discovery_failure_keeps_approved_recipe_fallback(self, provider, fetch):
+        self.client.force_authenticate(user=self.customer)
+        references = self.client.get(self.discovery_url, {'product_ids': str(self.product.pk)})
+        self.assertEqual(references.status_code, 200)
+        self.assertEqual(references.data['references'], [])
+        recommendation = self.post(self.recommend_url, self.customer, {})
+        self.assertEqual(recommendation.data['mode'], 'stored_fallback')
+        self.assertEqual([item['id'] for item in recommendation.data['recipes']],
+                         [self.recipe.pk])
+
+    def test_discovery_requires_customer_and_rejects_duplicate_ids(self):
+        self.assertEqual(self.client.get(self.discovery_url).status_code, 401)
+        self.client.force_authenticate(user=self.staff)
+        self.assertEqual(self.client.get(self.discovery_url).status_code, 403)
+        self.client.force_authenticate(user=self.customer)
+        ids = f'{self.product.pk},{self.product.pk}'
+        self.assertEqual(self.client.get(self.discovery_url, {'product_ids': ids}).status_code, 400)
+        self.assertEqual(self.client.get(
+            self.discovery_url, {'product_ids': f'{self.product.pk},{self.product.pk + 1}'}
+        ).status_code, 400)
+
+    @patch('recipes.discovery._get_json', side_effect=DiscoveryUnavailable('offline'))
+    def test_discovery_throttle_is_separate_from_ai_ranking(self, fetch):
+        self.client.force_authenticate(user=self.customer)
+        for _ in range(3):
+            self.assertEqual(self.client.get(self.discovery_url).status_code, 200)
+        self.assertEqual(self.client.get(self.discovery_url).status_code, 429)
+        with patch('recipes.ai_service._provider',
+                   return_value={'recipe_ids': [self.recipe.pk]}):
+            self.assertEqual(self.post(self.recommend_url, self.customer, {}).status_code, 200)
+
+    def test_referenced_recipe_requires_attribution_before_approval(self):
+        draft = Recipe(title='Referenced dish', instructions='Cook safely.',
+                       source=Recipe.Source.AI, origin_kind=Recipe.OriginKind.ADAPTED,
+                       is_customer_approved=True)
+        with self.assertRaises(ModelValidationError):
+            draft.full_clean()
+        draft.reference_title = 'Cookbook:Referenced Dish'
+        draft.reference_url = 'https://en.wikibooks.org/wiki/Cookbook:Referenced_Dish'
+        draft.reference_license = 'CC BY-SA 4.0'
+        with self.assertRaises(ModelValidationError):
+            draft.full_clean()
+        draft.original_dish_name = 'Referenced Dish'
+        draft.full_clean()

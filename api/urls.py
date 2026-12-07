@@ -6,7 +6,7 @@ from .coupon_views import (
     MyCouponsView, PublicCouponTemplateListView,
 )
 from .recipe_set_views import RecipeSetCreateView, RecipeSetDetailView
-from .ai_recipe_views import AIRecommendationView, AIDraftGenerationView
+from .ai_recipe_views import AIRecommendationView, AIDraftGenerationView, RecipeDiscoveryView
 from .recipe_views import (
     PublicRecipeListView, PublicRecipeDetailView, PublicRecipePreviewView,
     SavedRecipeListView, SavedRecipeDetailView,
@@ -55,6 +55,7 @@ urlpatterns = [
     path('me/profile', CustomerProfileView.as_view(), name='api-customer-profile'),
     path('branches/<int:branch_id>/recipes', PublicRecipeListView.as_view(), name='api-public-recipes'),
     path('branches/<int:branch_id>/recipes/ai/recommendations', AIRecommendationView.as_view(), name='api-ai-recommendations'),
+    path('branches/<int:branch_id>/recipes/discoveries', RecipeDiscoveryView.as_view(), name='api-recipe-discoveries'),
     path('branches/<int:branch_id>/recipes/ai/drafts', AIDraftGenerationView.as_view(), name='api-ai-drafts'),
     path('recipes/<int:recipe_id>', PublicRecipeDetailView.as_view(), name='api-public-recipe-detail'),
     path('branches/<int:branch_id>/recipes/<int:recipe_id>/preview', PublicRecipePreviewView.as_view(), name='api-recipe-preview'),

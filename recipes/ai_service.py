@@ -63,6 +63,7 @@ def _provider(kind, inventory, recipes=(), selected_product_ids=()):
     prompt = ('日本の家庭料理を提案してください。期限が近く食品ロス削減の対象となる商品を優先してください。'
               '入力にない商品・価格・在庫・期限は作らないでください。'
               '期限切れ商品、加熱不足などの食品安全上の危険を避けてください。'
+              '出典や伝統料理としての由来を推測で作らず、元資料がない新規案は独自案として扱ってください。'
               'ランキングでは候補のレシピIDのみ返してください。新規レシピは候補の商品IDのみ使用してください。')
     body = {'systemInstruction': {'parts': [{'text': prompt}]},
             'contents': [{'role': 'user', 'parts': [{'text': json.dumps({
@@ -196,6 +197,7 @@ def create_draft(branch_id, product_ids):
             recipe = Recipe.objects.create(
                 title=draft['title'], description=draft['description'],
                 instructions=draft['instructions'], source=Recipe.Source.AI,
+                origin_kind=Recipe.OriginKind.AI_ORIGINAL,
                 is_customer_approved=False, generated_at=timezone.now(),
                 cook_minutes=draft['cook_minutes'], servings=draft['servings'])
             for index, item in enumerate(draft['ingredients']):

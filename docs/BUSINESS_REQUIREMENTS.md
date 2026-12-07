@@ -2,6 +2,14 @@
 
 **Trạng thái:** Thảo luận các quyết định còn mở của Phase 2.7.2 được hoãn (**DEFERRED**). **Ngày rà soát:** 2026-12-05. React sử dụng Django REST API và PostgreSQL trong môi trường tích hợp. Project Owner đã chốt O-01, O-02, ma trận quyền O-09, việc chỉ công khai recipe đã duyệt và cách tính dashboard từ xác nhận của thu ngân. Những phần còn mở được ghi theo đúng ID bên dưới; hành vi giao diện hoặc dữ liệu thử không phải chính sách sản phẩm.
 
+## レシピ探索・出典・公開の原則（Phase 3.3B）
+
+- 主目的は、店舗で販売可能な食材、特に値引き・期限接近の商品から、実在する料理と調理資料を探すことである。日本料理を優先するが、ベトナム・中国・韓国・イタリア・フランスなどの料理も対象とし、料理の割合は固定しない。
+- 承認済みレシピの推薦、出典 URL を確認できる外部資料の候補、AI によるアレンジ・独自案を区別する。外部資料の候補は未審査であり、料理内容や使用食材の一致を保証しない。食材セット・クーポンに利用できるのは、担当者が内容と食品安全性を確認して公開したレシピだけである。
+- 外部資料のタイトルと URL は検索元が返した正規ページ情報から取得する。AI が推測した出典や実在性を採用しない。著作権で保護された本文を無断で複製しない。出典に基づくレシピを公開する際は、元の料理名、出典名・URL・利用条件を記録し、料理分野は判別できる場合に記録する。
+- Gemini の内部知識はウェブ検索の証拠ではない。現在の無料枠では Gemini API の Google Search grounding を利用できないため、有料機能を有効にしない。外部検索が利用できない場合も、店舗の期限内在庫に合う承認済みレシピを表示する。
+- 料理名、材料・分量、調理手順、調理時間、人数は公開前に日本語で確認する。外部資料の候補段階では元の資料へのリンクのみを示し、未審査の調理内容をアプリ内の完成レシピとして表示しない。
+
 ## 1. Mục tiêu và ranh giới
 
 ### Đã xác nhận
