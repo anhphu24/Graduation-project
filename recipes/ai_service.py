@@ -1,6 +1,7 @@
 """Bounded, server-side AI recipe suggestions and private draft creation."""
 
 import json
+import logging
 import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -22,6 +23,9 @@ class ProviderUnavailable(Exception):
 
 class InvalidAIResponse(Exception):
     """Provider output failed strict server-side validation."""
+
+
+logger = logging.getLogger(__name__)
 
 
 def _schema(kind):
@@ -89,7 +93,10 @@ def _provider(kind, inventory, recipes=(), selected_product_ids=()):
         if len(texts) != 1:
             raise InvalidAIResponse('Expected exactly one structured response.')
         return json.loads(texts[0])
-    except (HTTPError, URLError, TimeoutError, UnicodeError, json.JSONDecodeError) as error:
+    except HTTPError as error:
+        logger.warning('Gemini %s request returned HTTP %s.', kind, error.code)
+        raise ProviderUnavailable('AI provider request failed.') from error
+    except (URLError, TimeoutError, UnicodeError, json.JSONDecodeError) as error:
         raise ProviderUnavailable('AI provider request failed.') from error
     except (KeyError, TypeError, AttributeError) as error:
         raise InvalidAIResponse('Invalid provider response.') from error

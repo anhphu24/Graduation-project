@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from decimal import Decimal
+from urllib.error import HTTPError
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
@@ -222,6 +223,21 @@ class AIRecipeApiTests(TestCase):
         self.assertNotIn('test-secret', request.data.decode())
         self.assertIn('responseJsonSchema', request.data.decode())
         self.assertLessEqual(network.call_args.kwargs['timeout'], 30)
+
+    @override_settings(FOOD_RESCUE_AI_PROVIDER='gemini',
+                       FOOD_RESCUE_AI_MODEL='gemini-3.5-flash-lite',
+                       FOOD_RESCUE_AI_API_KEY='test-secret')
+    @patch('recipes.ai_service.urlopen')
+    def test_gemini_http_error_logs_kind_and_status_and_preserves_fallback(self, network):
+        network.side_effect = HTTPError('https://example.invalid/generateContent',
+                                        503, 'Service Unavailable', None, None)
+        with self.assertLogs('recipes.ai_service', level='WARNING') as captured:
+            response = self.post(self.recommend_url, self.customer, {})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['mode'], 'stored_fallback')
+        self.assertEqual(len(network.call_args_list), 1)
+        self.assertIn('HTTP 503', captured.output[0])
+        self.assertNotIn('test-secret', str(captured.output))
 
     def test_draft_schema_rejects_extra_fields_and_invalid_product(self):
         draft = self.draft_payload()
