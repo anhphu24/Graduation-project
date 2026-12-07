@@ -10,7 +10,7 @@ from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
 from recipes.ai_service import (
-    InvalidAIResponse, ProviderUnavailable, create_draft, recommend,
+    InvalidAIResponse, InvalidSourceSelection, ProviderUnavailable, create_draft, recommend,
 )
 from recipes.discovery import discover_references
 from stores.models import Branch
@@ -51,6 +51,7 @@ class AIRecipeRequestSerializer(serializers.Serializer):
 class AIDraftRequestSerializer(AIRecipeRequestSerializer):
     product_ids = serializers.ListField(child=serializers.IntegerField(min_value=1),
                                         max_length=12, min_length=1)
+    source_url = serializers.URLField(max_length=500, required=False)
 
 
 class AIRecommendationSerializer(serializers.Serializer):
@@ -103,7 +104,7 @@ class AIRecommendationView(APIView):
 
 
 class RecipeDiscoveryView(APIView):
-    permission_classes = [IsAuthenticated, IsCustomer]
+    permission_classes = [IsAuthenticated]
     throttle_classes = [RecipeDiscoveryThrottle]
 
     @extend_schema(operation_id='discover_recipe_references',
@@ -113,7 +114,10 @@ class RecipeDiscoveryView(APIView):
                               401: ApiErrorSerializer, 403: ApiErrorSerializer,
                               404: ApiErrorSerializer, 429: ApiErrorSerializer})
     def get(self, request, branch_id):
-        get_object_or_404(Branch, pk=branch_id)
+        branch = get_object_or_404(Branch, pk=branch_id)
+        if (getattr(getattr(request.user, 'profile', None), 'role', None) != 'customer'
+                and not has_branch_role(request.user, branch, {'manager', 'editor'})):
+            raise PermissionDenied('Recipe discovery requires a customer or active manager/editor membership.')
         if set(request.query_params) - {'product_ids'}:
             raise ValidationError({'detail': ['Unexpected query parameter.']})
         raw = request.query_params.get('product_ids', '')
@@ -153,7 +157,10 @@ class AIDraftGenerationView(APIView):
         serializer = AIDraftRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            recipe = create_draft(branch_id, serializer.validated_data['product_ids'])
+            recipe = create_draft(branch_id, serializer.validated_data['product_ids'],
+                                  serializer.validated_data.get('source_url'))
+        except InvalidSourceSelection as error:
+            raise ValidationError({'source_url': [str(error)]}) from error
         except ValueError as error:
             raise ValidationError({'product_ids': [str(error)]}) from error
         except (ProviderUnavailable, InvalidAIResponse):

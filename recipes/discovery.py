@@ -8,6 +8,10 @@ from urllib.request import Request, urlopen
 from django.core.cache import cache
 
 from recipes.ai_service import branch_inventory
+from recipes.tavily_search import (
+    ENGLISH_INGREDIENTS, SearchUnavailable, is_configured,
+    public_references, search_candidates,
+)
 
 
 class DiscoveryUnavailable(Exception):
@@ -16,12 +20,6 @@ class DiscoveryUnavailable(Exception):
 
 # Search terms are only hints. A returned page is never treated as a verified
 # ingredient match or an approved Food Rescue recipe without human review.
-ENGLISH_INGREDIENTS = {
-    'キャベツ': 'cabbage', '鶏むね肉': 'chicken', '玉ねぎ': 'onion',
-    'にんじん': 'carrot', 'トマト': 'tomato', 'じゃがいも': 'potato',
-    '豚こま切れ肉': 'pork', '牛乳': 'milk', 'しめじ': 'mushroom',
-    'ピーマン': 'pepper', 'うどん': 'noodles', '豆腐': 'tofu',
-}
 CUISINE_WORDS = {
     'ベトナム': 'ベトナム', 'vietnam': 'ベトナム',
     '中華': '中国', '中国': '中国', 'chinese': '中国', 'cantonese': '中国',
@@ -151,7 +149,14 @@ def discover_references(branch_id, product_ids=()):
     if not inventory:
         return []
     selected = by_id[product_ids[0]] if product_ids else inventory[0]
-    key = f'food-rescue-reference-search:{branch_id}:{selected["product_id"]}'
+    if is_configured():
+        try:
+            matches = search_candidates(branch_id, inventory, product_ids)
+        except SearchUnavailable:
+            matches = []
+        if matches:
+            return public_references(matches)
+    key = f'food-rescue-wikibooks:{branch_id}:{selected["product_id"]}'
     cached = cache.get(key)
     if cached is not None:
         return cached

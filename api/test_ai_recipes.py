@@ -1,5 +1,6 @@
 """AI endpoints use deterministic provider output and real PostgreSQL model rules."""
 
+import json
 from datetime import timedelta
 from decimal import Decimal
 from urllib.error import HTTPError
@@ -17,9 +18,11 @@ from catalog.models import ProductMaster, StoreLot
 from recipes.ai_service import InvalidAIResponse, ProviderUnavailable, _provider, validate_draft
 from recipes.discovery import DiscoveryUnavailable
 from recipes.models import Recipe, RecipeIngredient, RecipeStep
+from recipes.tavily_search import SearchUnavailable, _search_once, search_candidates
 from stores.models import Branch, Chain, Membership
 
 
+@override_settings(FOOD_RESCUE_SEARCH_PROVIDER='', FOOD_RESCUE_SEARCH_API_KEY='')
 class AIRecipeApiTests(TestCase):
     def setUp(self):
         cache.clear()
@@ -150,6 +153,9 @@ class AIRecipeApiTests(TestCase):
         network.assert_not_called()
         self.assertNotIn('FOOD_RESCUE_AI_API_KEY', str(response.data))
 
+    @override_settings(FOOD_RESCUE_AI_PROVIDER='gemini',
+                       FOOD_RESCUE_AI_MODEL='gemini-3.5-flash-lite',
+                       FOOD_RESCUE_AI_API_KEY='test-gemini-key')
     @patch('recipes.ai_service._provider')
     def test_private_draft_requires_management_role_and_approval(self, provider):
         provider.return_value = self.draft_payload()
@@ -169,6 +175,9 @@ class AIRecipeApiTests(TestCase):
         self.assertEqual(self.post(self.draft_url, self.manager,
                                    {'product_ids': [self.product.pk]}).status_code, 400)
 
+    @override_settings(FOOD_RESCUE_AI_PROVIDER='gemini',
+                       FOOD_RESCUE_AI_MODEL='gemini-3.5-flash-lite',
+                       FOOD_RESCUE_AI_API_KEY='test-gemini-key')
     @patch('recipes.ai_service._provider')
     def test_invalid_draft_does_not_persist_and_retry_is_possible(self, provider):
         invalid = self.draft_payload()
@@ -351,10 +360,15 @@ class AIRecipeApiTests(TestCase):
         self.assertEqual([item['id'] for item in recommendation.data['recipes']],
                          [self.recipe.pk])
 
-    def test_discovery_requires_customer_and_rejects_duplicate_ids(self):
+    def test_discovery_reviewer_permissions_and_rejects_duplicate_ids(self):
         self.assertEqual(self.client.get(self.discovery_url).status_code, 401)
         self.client.force_authenticate(user=self.staff)
         self.assertEqual(self.client.get(self.discovery_url).status_code, 403)
+        with patch('recipes.discovery._get_json', side_effect=DiscoveryUnavailable('offline')):
+            self.client.force_authenticate(user=self.manager)
+            self.assertEqual(self.client.get(self.discovery_url).status_code, 200)
+            other_url = f'/api/v1/branches/{self.other_branch.pk}/recipes/discoveries'
+            self.assertEqual(self.client.get(other_url).status_code, 403)
         self.client.force_authenticate(user=self.customer)
         ids = f'{self.product.pk},{self.product.pk}'
         self.assertEqual(self.client.get(self.discovery_url, {'product_ids': ids}).status_code, 400)
@@ -385,3 +399,237 @@ class AIRecipeApiTests(TestCase):
             draft.full_clean()
         draft.original_dish_name = 'Referenced Dish'
         draft.full_clean()
+
+    def tavily_candidate(self):
+        return {
+            'source_title': 'トマト料理のレシピ',
+            'source_url': 'https://recipes.example.org/tomato',
+            'source_site': 'recipes.example.org',
+            'original_dish_name': 'トマト料理のレシピ',
+            'cuisine': None, 'search_product_id': self.product.pk,
+            'language': 'ja', 'snippet': '材料と作り方の概要',
+        }
+
+    @override_settings(FOOD_RESCUE_SEARCH_PROVIDER='tavily',
+                       FOOD_RESCUE_SEARCH_API_KEY='test-search-key',
+                       FOOD_RESCUE_SEARCH_TIMEOUT_SECONDS=8)
+    @patch('recipes.tavily_search.urlopen')
+    def test_tavily_uses_bounded_basic_search_without_leaking_key(self, network):
+        result = MagicMock()
+        result.status = 200
+        result.read.return_value = json.dumps({'results': []}).encode()
+        network.return_value.__enter__.return_value = result
+        self.assertEqual(_search_once('トマト レシピ', 'ja'), [])
+        request = network.call_args.args[0]
+        payload = json.loads(request.data)
+        self.assertEqual(request.full_url, 'https://api.tavily.com/search')
+        self.assertNotIn('test-search-key', request.full_url)
+        self.assertNotIn('test-search-key', request.data.decode())
+        self.assertEqual(request.get_header('Authorization'), 'Bearer test-search-key')
+        self.assertEqual(payload['search_depth'], 'basic')
+        self.assertEqual(payload['max_results'], 4)
+        self.assertFalse(payload['include_raw_content'])
+        self.assertFalse(payload['include_answer'])
+        self.assertFalse(payload['auto_parameters'])
+        self.assertTrue(payload['safe_search'])
+        self.assertEqual(network.call_args.kwargs['timeout'], 8)
+
+    @override_settings(FOOD_RESCUE_SEARCH_PROVIDER='tavily',
+                       FOOD_RESCUE_SEARCH_API_KEY='test-search-key')
+    @patch('recipes.tavily_search._search_once')
+    def test_tavily_prioritizes_near_expiry_and_caches_two_languages(self, search):
+        other = ProductMaster.objects.create(chain=self.chain, name='じゃがいも', stock_unit='個')
+        self.make_lot(self.branch, other, 'FAR', expiry_date=timezone.localdate() + timedelta(days=20))
+        inventory = [
+            {'product_id': other.pk, 'name': other.name, 'near_expiry_eligible': False,
+             'expiry_date': (timezone.localdate() + timedelta(days=20)).isoformat()},
+            {'product_id': self.product.pk, 'name': self.product.name, 'near_expiry_eligible': True,
+             'expiry_date': self.lot.expiry_date.isoformat()},
+        ]
+        search.side_effect = [
+            [{'title': 'トマト料理のレシピ', 'url': 'https://recipes.example.org/ja/tomato',
+              'content': '作り方'}],
+            [{'title': 'Italian tomato recipe', 'url': 'https://recipes.example.org/en/tomato',
+              'content': 'Ingredients and instructions'}],
+        ]
+        first = search_candidates(self.branch.pk, inventory)
+        second = search_candidates(self.branch.pk, inventory)
+        self.assertEqual(first, second)
+        self.assertEqual(search.call_count, 2)
+        self.assertEqual([item['language'] for item in first], ['ja', 'en'])
+        self.assertTrue(all(item['search_product_id'] == self.product.pk for item in first))
+        self.assertIn('トマト', search.call_args_list[0].args[0])
+
+    @override_settings(FOOD_RESCUE_SEARCH_PROVIDER='tavily',
+                       FOOD_RESCUE_SEARCH_API_KEY='test-search-key')
+    @patch('recipes.tavily_search._search_once')
+    def test_tavily_keeps_japanese_results_when_english_search_fails(self, search):
+        search.side_effect = [
+            [{'title': 'トマト料理のレシピ', 'url': 'https://recipes.example.org/ja/tomato',
+              'content': '作り方'}],
+            SearchUnavailable('offline'),
+        ]
+        inventory = [{'product_id': self.product.pk, 'name': 'トマト',
+                      'near_expiry_eligible': True,
+                      'expiry_date': self.lot.expiry_date.isoformat()}]
+        result = search_candidates(self.branch.pk, inventory)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]['language'], 'ja')
+        self.assertEqual(search_candidates(self.branch.pk, inventory), result)
+        self.assertEqual(search.call_count, 2)
+
+    @override_settings(FOOD_RESCUE_SEARCH_PROVIDER='tavily',
+                       FOOD_RESCUE_SEARCH_API_KEY='test-search-key')
+    @patch('recipes.tavily_search._search_once')
+    @patch('recipes.discovery._get_json')
+    def test_tavily_discovery_and_wikibooks_fallback(self, wikibooks, search):
+        search.side_effect = [
+            [{'title': 'トマト料理のレシピ', 'url': 'https://recipes.example.org/ja/tomato',
+              'content': '作り方'}],
+            [{'title': 'Italian tomato recipe', 'url': 'https://recipes.example.org/en/tomato',
+              'content': 'Ingredients and instructions'}],
+        ]
+        self.client.force_authenticate(user=self.customer)
+        response = self.client.get(self.discovery_url, {'product_ids': str(self.product.pk)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data['references']), 2)
+        self.assertNotIn('snippet', response.data['references'][0])
+        wikibooks.assert_not_called()
+        cache.clear()
+        search.reset_mock(side_effect=True)
+        search.side_effect = SearchUnavailable('offline')
+        wikibooks.return_value = {'search': []}
+        fallback = self.client.get(self.discovery_url, {'product_ids': str(self.product.pk)})
+        self.assertEqual(fallback.status_code, 200)
+        self.assertEqual(fallback.data['references'], [])
+        self.assertEqual(search.call_count, 1)
+        self.assertTrue(wikibooks.called)
+
+    @override_settings(FOOD_RESCUE_SEARCH_PROVIDER='tavily',
+                       FOOD_RESCUE_SEARCH_API_KEY='test-search-key')
+    @patch('recipes.tavily_search._search_once')
+    def test_tavily_rejects_private_or_non_recipe_results(self, search):
+        search.side_effect = [
+            [{'title': 'トマト料理', 'url': 'https://127.0.0.1/private',
+              'content': '作り方'},
+             {'title': 'トマトの歴史', 'url': 'https://recipes.example.org/history',
+              'content': '植物の歴史'}],
+            [],
+        ]
+        inventory = [{'product_id': self.product.pk, 'name': 'トマト',
+                      'near_expiry_eligible': True,
+                      'expiry_date': self.lot.expiry_date.isoformat()}]
+        self.assertEqual(search_candidates(self.branch.pk, inventory), [])
+
+    @override_settings(FOOD_RESCUE_AI_PROVIDER='gemini',
+                       FOOD_RESCUE_AI_MODEL='gemini-3.5-flash-lite',
+                       FOOD_RESCUE_AI_API_KEY='test-gemini-key',
+                       FOOD_RESCUE_SEARCH_PROVIDER='tavily',
+                       FOOD_RESCUE_SEARCH_API_KEY='test-search-key')
+    @patch('recipes.ai_service.search_candidates')
+    @patch('recipes.ai_service._provider')
+    def test_sourced_draft_is_private_and_uses_server_attribution(self, provider, search):
+        search.return_value = [self.tavily_candidate()]
+        provider.return_value = {**self.draft_payload(), 'source_index': 0}
+        response = self.post(self.draft_url, self.manager,
+                             {'product_ids': [self.product.pk]})
+        self.assertEqual(response.status_code, 201)
+        recipe = Recipe.objects.get(pk=response.data['id'])
+        self.assertEqual(recipe.origin_kind, Recipe.OriginKind.ADAPTED)
+        self.assertEqual(recipe.reference_url, search.return_value[0]['source_url'])
+        self.assertEqual(recipe.original_dish_name, search.return_value[0]['source_title'])
+        self.assertIsNone(recipe.reference_license)
+        self.assertFalse(recipe.is_customer_approved)
+        self.assertEqual(recipe.ingredients.get().product_id, self.product.pk)
+        self.assertEqual(recipe.steps.count(), 1)
+        self.assertEqual(self.client.get(f'/api/v1/recipes/{recipe.pk}').status_code, 404)
+        self.assertEqual(provider.call_args.args[0], 'sourced_draft')
+        self.assertNotIn('test-search-key', str(provider.call_args))
+
+    @override_settings(FOOD_RESCUE_AI_PROVIDER='gemini',
+                       FOOD_RESCUE_AI_MODEL='gemini-3.5-flash-lite',
+                       FOOD_RESCUE_AI_API_KEY='test-gemini-key',
+                       FOOD_RESCUE_SEARCH_PROVIDER='tavily',
+                       FOOD_RESCUE_SEARCH_API_KEY='test-search-key')
+    @patch('recipes.ai_service.search_candidates')
+    @patch('recipes.ai_service._provider')
+    def test_sourced_draft_requires_japanese_and_current_inventory(self, provider, search):
+        search.return_value = [self.tavily_candidate()]
+        english = {**self.draft_payload(), 'source_index': 0,
+                   'title': 'Tomato soup', 'instructions': 'Cook the tomato.'}
+        provider.return_value = english
+        baseline = Recipe.objects.count()
+        self.assertEqual(self.post(self.draft_url, self.manager,
+                                   {'product_ids': [self.product.pk]}).status_code, 503)
+        self.assertEqual(Recipe.objects.count(), baseline)
+        self.lot.expiry_date = timezone.localdate() - timedelta(days=1)
+        self.lot.save(update_fields=['expiry_date'])
+        provider.reset_mock()
+        search.reset_mock()
+        self.assertEqual(self.post(self.draft_url, self.manager,
+                                   {'product_ids': [self.product.pk]}).status_code, 400)
+        search.assert_not_called()
+        provider.assert_not_called()
+
+    @override_settings(FOOD_RESCUE_AI_PROVIDER='gemini',
+                       FOOD_RESCUE_AI_MODEL='gemini-3.5-flash-lite',
+                       FOOD_RESCUE_AI_API_KEY='test-gemini-key',
+                       FOOD_RESCUE_SEARCH_PROVIDER='tavily',
+                       FOOD_RESCUE_SEARCH_API_KEY='test-search-key')
+    @patch('recipes.ai_service.search_candidates')
+    @patch('recipes.ai_service._provider')
+    def test_invalid_source_selection_and_ai_index_do_not_persist(self, provider, search):
+        search.return_value = [self.tavily_candidate()]
+        baseline = Recipe.objects.count()
+        response = self.post(self.draft_url, self.manager, {
+            'product_ids': [self.product.pk],
+            'source_url': 'https://other.example.org/unverified',
+        })
+        self.assertEqual(response.status_code, 400)
+        provider.assert_not_called()
+        provider.return_value = {**self.draft_payload(), 'source_index': 7}
+        response = self.post(self.draft_url, self.manager,
+                             {'product_ids': [self.product.pk]})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(Recipe.objects.count(), baseline)
+
+    @override_settings(FOOD_RESCUE_AI_PROVIDER='gemini',
+                       FOOD_RESCUE_AI_MODEL='gemini-3.5-flash-lite',
+                       FOOD_RESCUE_AI_API_KEY='test-gemini-key',
+                       FOOD_RESCUE_SEARCH_PROVIDER='tavily',
+                       FOOD_RESCUE_SEARCH_API_KEY='test-search-key')
+    @patch('recipes.ai_service.search_candidates', side_effect=SearchUnavailable('offline'))
+    @patch('recipes.ai_service._provider')
+    def test_search_failure_keeps_private_original_draft_path(self, provider, search):
+        provider.return_value = self.draft_payload()
+        response = self.post(self.draft_url, self.manager,
+                             {'product_ids': [self.product.pk]})
+        self.assertEqual(response.status_code, 201)
+        recipe = Recipe.objects.get(pk=response.data['id'])
+        self.assertEqual(recipe.origin_kind, Recipe.OriginKind.AI_ORIGINAL)
+        self.assertIsNone(recipe.reference_url)
+        self.assertEqual(provider.call_args.args[0], 'draft')
+
+    @override_settings(FOOD_RESCUE_AI_PROVIDER='gemini',
+                       FOOD_RESCUE_AI_MODEL='gemini-3.5-flash-lite',
+                       FOOD_RESCUE_AI_API_KEY='test-gemini-key')
+    @patch('recipes.ai_service.urlopen')
+    def test_sourced_gemini_schema_uses_only_bounded_candidates(self, network):
+        result = MagicMock()
+        result.status = 200
+        result.read.return_value = json.dumps({
+            'candidates': [{'finishReason': 'STOP',
+                            'content': {'parts': [{'text': '{"source_index":0}'}]}}],
+        }).encode()
+        network.return_value.__enter__.return_value = result
+        source = [{'source_index': 0, 'title': 'トマト料理のレシピ',
+                   'url': 'https://recipes.example.org/tomato',
+                   'excerpt': '材料と作り方の概要'}]
+        self.assertEqual(_provider('sourced_draft', [{'product_id': self.product.pk}],
+                                   sources=source), {'source_index': 0})
+        body = json.loads(network.call_args.args[0].data)
+        schema = body['generationConfig']['responseJsonSchema']
+        self.assertIn('source_index', schema['required'])
+        self.assertEqual(body['generationConfig']['maxOutputTokens'], 1400)
+        self.assertNotIn('test-gemini-key', network.call_args.args[0].data.decode())
+        self.assertIn('トマト料理のレシピ', network.call_args.args[0].data.decode())

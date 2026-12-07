@@ -223,3 +223,8 @@ FOOD_RESCUE_AI_PROVIDER = os.environ.get('FOOD_RESCUE_AI_PROVIDER', '').strip()
 FOOD_RESCUE_AI_MODEL = os.environ.get('FOOD_RESCUE_AI_MODEL', 'gemini-3.5-flash-lite').strip()
 FOOD_RESCUE_AI_API_KEY = os.environ.get('GEMINI_API_KEY', '').strip()
 FOOD_RESCUE_AI_TIMEOUT_SECONDS = min(max(int(os.environ.get('FOOD_RESCUE_AI_TIMEOUT_SECONDS', '12')), 1), 30)
+
+# Optional source search. A key alone never enables outbound requests.
+FOOD_RESCUE_SEARCH_PROVIDER = os.environ.get('FOOD_RESCUE_SEARCH_PROVIDER', '').strip()
+FOOD_RESCUE_SEARCH_API_KEY = os.environ.get('TAVILY_API_KEY', '').strip()
+FOOD_RESCUE_SEARCH_TIMEOUT_SECONDS = min(max(int(os.environ.get('FOOD_RESCUE_SEARCH_TIMEOUT_SECONDS', '8')), 1), 15)
