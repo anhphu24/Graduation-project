@@ -84,7 +84,9 @@ AI を利用する場合、運用者が無料枠とモデルへのアクセス�
 
 レシピ探索は、設定時に Tavily Search API の基本検索を利用し、店舗で販売可能な期限接近食材から日本語・英語の資料候補を探します。各検索は最大４件、１回の操作は最大２検索、結果は10分間キャッシュします。取得するのは出典名、URL と短い検索抜粋で、本文全体や画像は取得・転載しません。候補は料理内容、使用食材、利用許諾が未確認であり、食材セットやクーポンには直接つなぎません。Tavily が未設定・停止中・結果なしの場合は Wikibooks の資料候補に切り替え、承認済みレシピの推薦も維持します。Google の公開料金表では `gemini-3.5-flash-lite` の Free Tier に Google Search grounding は含まれないため、有効にしていません。
 
-Tavily を利用する場合、無料プランを確認してから Git 管理外の `.env` に `FOOD_RESCUE_SEARCH_PROVIDER=tavily` と `TAVILY_API_KEY` を設定し、Django を再起動します。`FOOD_RESCUE_SEARCH_TIMEOUT_SECONDS` の既定値は８秒です。[Tavily の料金案内](https://www.tavily.com/pricing)では無料プランは月1,000クレジット、[基本検索の仕様](https://docs.tavily.com/documentation/api-reference/endpoint/search)では１検索につき１クレジットです。実際のアカウントの残量・課金設定は運用者が確認してください。検索結果のURLと抜粋を Gemini に渡して作る下書きは、出典の題名・URL・元の料理名をサーバー側で記録します。利用許諾は検索結果から推定せず、担当者が確認・記録するまで公開できません。検索結果やAIの調理内容は未審査です。外部APIへの実リクエストは別途承認を受けて検証します。
+Tavily を利用する場合、無料プランを確認してから Git 管理外の `.env` に `FOOD_RESCUE_SEARCH_PROVIDER=tavily` と `TAVILY_API_KEY` を設定し、Django を再起動します。`FOOD_RESCUE_SEARCH_TIMEOUT_SECONDS` の既定値は８秒です。[Tavily の料金案内](https://www.tavily.com/pricing)では無料プランは月1,000クレジット、[基本検索の仕様](https://docs.tavily.com/documentation/api-reference/endpoint/search)では１検索につき１クレジットです。実際のアカウントの残量・課金設定は運用者が確認してください。検索結果のURLと抜粋を Gemini に渡して作る下書きは、出典の題名・URL・元の料理名をサーバー側で記録します。利用許諾は検索結果から推定せず、担当者が確認・記録するまで公開できません。検索結果やAIの調理内容は未審査です。
+
+2026年12月7日、プロジェクト責任者が確認した無料枠で、統合用 PostgreSQL に対する管理者の認証・CSRF 保護付き API から Tavily の基本検索を２回、Gemini の下書き生成を１回だけ検証しました。両サービスは HTTP 200、Django は HTTP 201 を返しました。作成されたレシピ15は出典付きの非公開下書きで、公開 API は 404 を返し、クーポン・在庫には変更がありませんでした。出典ページの利用許諾と調理内容の妥当性は担当者の確認が必要です。C04 のブラウザ表示は外部検索応答を差し替えて検証しており、Tavily の実結果をブラウザで表示する追加検証は行っていません。以後の実リクエストは改めて承認を受けてください。
 
 2026年12月7日、統合用 PostgreSQL 上で管理者のセッション認証と CSRF 保護を使用し、`POST /api/v1/branches/2/recipes/ai/drafts` から Gemini への実リクエストを１回検証しました。Gemini は HTTP 200、Django は HTTP 201 を返し、生成されたレシピは `source=ai`、生成日時あり、未承認の下書きとして保存されました。材料と調理手順を Django Admin で確認でき、公開レシピ API からは参照できません。内容の安全性と品質は公開前に担当者が確認してください。
 
