@@ -154,7 +154,7 @@ Hợp đồng URI, payload, quyền và lỗi của các API đã có nằm tron
 | O-07 | **Đã chốt một phần:** thu ngân đối chiếu thủ công sản phẩm khách mua; trách nhiệm khi sai/thiếu món và quy trình ngoại lệ vẫn cần quyết định. | S05, audit, quyền và chống gian lận |
 | O-08 | **Đã chốt một phần:** không tích hợp POS trong phạm vi tốt nghiệp; thời điểm xác nhận, xử lý lỗi mạng, hoàn tác và đối soát ngoại lệ vẫn cần quyết định. | Tính đúng giao dịch, endpoint redeem, yêu cầu vận hành |
 | O-09 | **Đã chốt:** sản phẩm mới cần JAN; dữ liệu cũ thiếu JAN được giữ. Manager quản lý cửa hàng/nhân viên/sản phẩm/tồn kho/chiến dịch; editor quản lý sản phẩm/tồn kho/chiến dịch; staff đọc dữ liệu trong phạm vi và xác minh/dùng coupon. Membership phải active, tôn trọng phạm vi branch/chain; ProductMaster dùng chung chỉ được ghi bởi manager/editor cấp chain. Vai trò cũ rỗng không có quyền quản lý. | S02/S02-B/S04/S06, Membership và API |
-| O-10 | **Đã chốt một phần:** không trừ tồn khi lưu bộ nguyên liệu hoặc cấp coupon; trừ đúng số lượng khách thực mua sau khi thu ngân xác nhận thành công, chống trừ lặp và âm kho. Bán ngoài Food Rescue được điều chỉnh thủ công có lý do. Độ mới của số liệu hiển thị, cách xử lý lô hết hàng và đổi giá sau khi cấp coupon vẫn cần chốt. | C02/C05/S03/S05, StoreLot, coupon đã cấp |
+| O-10 | **Đã chốt một phần:** không trừ tồn khi lưu bộ nguyên liệu hoặc cấp coupon; trừ đúng số lượng khách thực mua sau khi thu ngân xác nhận thành công, chống trừ lặp và âm kho. Bán ngoài Food Rescue được điều chỉnh thủ công có lý do. Quy tắc giá tại thời điểm thu ngân xác nhận và đổi lô cùng sản phẩm đã được chốt theo Q34-03/Q34-04; độ mới của số liệu hiển thị và cách xử lý khi không có lô hợp lệ vẫn cần làm rõ. | C02/C05/S03/S05, StoreLot, coupon đã cấp |
 | O-11 | **Đã chốt một phần:** dashboard tính kg thực phẩm cứu được từ lượng và trọng lượng sản phẩm đủ điều kiện thu ngân xác nhận; CO₂ dùng hệ số cấu hình đã lưu; doanh thu liên quan là giá bán đủ điều kiện trừ giảm giá thực tế; không đếm coupon chưa dùng hoặc lần dùng lặp. Giới hạn coupon/ngày, giảm đồng loạt 50%, cấp bậc/điểm thưởng và bản đồ vẫn cần quyết định. | Dashboard S01, dữ liệu purchase xác nhận; tránh đưa demo thành nghiệp vụ chưa duyệt |
 
 ### Phase 3.4A：時間帯別割引と購入確定後の在庫更新
@@ -179,3 +179,19 @@ Phase 3.2 kết nối 17 màn hình React với Django/PostgreSQL và kiểm tra
 - Backend: [`catalog/models.py`](../catalog/models.py), [`recipes/models.py`](../recipes/models.py), [`coupons/models.py`](../coupons/models.py), [`coupons/services.py`](../coupons/services.py), [`stores/permissions.py`](../stores/permissions.py), [`config/urls_greenfield.py`](../config/urls_greenfield.py), [`docs/database/`](database/README.md).
 - Hướng dẫn dự án hiện nằm trong [`AGENTS.md`](../AGENTS.md). Các hướng dẫn skill lịch sử vẫn ở checkout monorepo baseline; chúng không định nghĩa quy tắc nghiệp vụ đã duyệt.
 - [`.ai-team/PROJECT_MEMORY.md`](../.ai-team/PROJECT_MEMORY.md) ghi các mốc kỹ thuật đã kiểm chứng và các giới hạn của môi trường tích hợp.
+
+## Phase 3.4B：承認済み業務規則（Q34-01～Q34-07）
+
+Project Owner は Q34-01～Q34-07 を承認した。上記 Phase 3.4A の「提案」「未決定」のうち、以下に対応する箇所はこの決定を正本とする。その他の O-01～O-11 の未決定事項を一括承認した意味ではない。
+
+| 決定 | 承認された規則 |
+| --- | --- |
+| Q34-01 | 時間帯別割引は店舗ごとの在庫ロットに設定し、その時点の `StoreLot.sale_price` を計算元とする。固定額と割合を扱う。 |
+| Q34-02 | 先に時間帯別割引を適用し、その後で発行時に保存したクーポン条件を対象商品の購入額へ適用する。 |
+| Q34-03 | レジ確定時点の有効販売価格を使用する。券の発行時に保存した条件・値は変更しない。 |
+| Q34-04 | 担当店舗内の同一 `ProductMaster` の別ロットを、稼働中・期限内・必要数の在庫あり・券条件を満たす場合に限り、レジ担当者が現物として選択できる。 |
+| Q34-05 | 有効日付範囲と Asia/Tokyo の日内反復時間帯を使用する。終了時刻を含まない区間とし、日付をまたぐ時間帯は扱わない。 |
+| Q34-06 | 金額は Decimal で計算し、値引きの円未満を切り捨てる。レジ送信単価がサーバーの有効価格と違う場合は確定を拒否する。 |
+| Q34-07 | Manager が時間帯を設定する。Manager・Editor が理由付きの在庫調整を行う。Staff は所属範囲内の購入確認を行う。 |
+
+食材セット作成とクーポン発行では在庫を確保・減算しない。利用確定に成功した実購入数量だけを一度減算し、在庫移動を監査記録として残す。Food Rescue 外の販売・棚卸は券利用と区別した在庫調整として記録し、クーポン利用件数や削減量に加えない。過去の利用記録へ遡って減算しない。POS、注文、予約、配送、オンライン決済は対象外である。

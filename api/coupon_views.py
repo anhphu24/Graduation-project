@@ -13,6 +13,8 @@ from coupons.api_services import (
 )
 from coupons.models import CouponTemplate, CustomerCoupon
 from stores.models import Branch
+from catalog.api_services import visible_lots_for_branch
+from catalog.pricing import effective_lot_price
 
 from .coupon_serializers import (
     CouponAcquisitionRequestSerializer, CouponAcquisitionResponseSerializer,
@@ -124,12 +126,19 @@ class CashierVerifyView(APIView):
         expected_items = []
         for item in coupon.recipe_set.items.select_related('lot').order_by('id'):
             target = targets.get(item.lot.product_id)
+            candidates = []
+            for lot in visible_lots_for_branch(branch_id).filter(product_id=item.lot.product_id).order_by('id'):
+                price = effective_lot_price(lot)
+                candidates.append({'lot_id': lot.pk, 'available_quantity': lot.quantity,
+                                   'effective_unit_price': str(price.unit_price),
+                                   'time_sale_window_id': price.time_sale_window_id})
             expected_items.append({
                 'recipe_set_item_id': item.pk, 'product_id': item.lot.product_id,
                 'product_name': item.product_name_snapshot, 'selected_quantity': item.quantity,
                 'required_quantity': target['required_quantity'] if target else 0,
                 'required': bool(target and target['required']),
                 'eligible': target is not None,
+                'candidate_lots': candidates,
             })
         return Response({
             'coupon': CouponSerializer(coupon).data,

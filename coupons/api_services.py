@@ -14,6 +14,8 @@ from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from api.errors import Conflict
+from catalog.models import StoreLot, StockMovement
+from catalog.pricing import effective_lot_price
 from accounts.models import Profile
 from recipes.models import RecipeSet
 from recipes.api_services import public_recipes
@@ -223,12 +225,18 @@ def _same_redemption(existing, payload):
     if (existing.applied_discount_amount != payload['applied_discount_amount']
             or existing.verified_at != payload['verified_at']):
         return False
+    if existing.coupon.recipe_set_id is None:
+        return False
+    selected = {item.pk: item.lot_id for item in existing.coupon.recipe_set.items.all()}
+    if any(line['recipe_set_item_id'] not in selected for line in payload['items']):
+        return False
     expected = sorted(
-        (line['recipe_set_item_id'], line['verified_quantity'], line['confirmed_unit_price'])
-        for line in payload['items']
+        (line['recipe_set_item_id'], line.get('confirmed_lot_id') or selected[line['recipe_set_item_id']],
+         line['verified_quantity'], line['confirmed_unit_price']) for line in payload['items']
     )
     actual = sorted(
-        (line.recipe_set_item_id, line.verified_quantity, line.confirmed_unit_price)
+        (line.recipe_set_item_id, line.confirmed_lot_id or selected[line.recipe_set_item_id],
+         line.verified_quantity, line.confirmed_unit_price)
         for line in existing.items.all()
     )
     return expected == actual
@@ -264,13 +272,10 @@ def redeem_verified_coupon(*, staff, token, branch_id, payload):
         raise Conflict('This legacy coupon has no confirmed recipe set.')
     targets = _required_targets(coupon.eligibility_snapshot)
     selected_by_id = _selected_items(coupon.eligibility_snapshot)
-    now = timezone.now()
-    if now >= coupon.expires_at:
-        raise Conflict('Coupon has expired.')
-    if payload['verified_at'] > now:
-        raise ValidationError({'verified_at': ['Confirmation time cannot be in the future.']})
-    if payload['verified_at'] < coupon.issued_at:
-        raise ValidationError({'verified_at': ['Confirmation time cannot precede coupon issuance.']})
+    # Schedule edits and manual adjustments take this branch lock first. Holding
+    # it through price evaluation and commit prevents a schedule changing
+    # midway through a confirmed checkout.
+    Branch.objects.select_for_update().get(pk=branch_id)
 
     set_items = {
         item.pk: item for item in coupon.recipe_set.items.select_related('lot__product').all()
@@ -279,8 +284,23 @@ def redeem_verified_coupon(*, staff, token, branch_id, payload):
     if len({line['recipe_set_item_id'] for line in submitted}) != len(submitted):
         raise ValidationError({'items': ['A purchased item cannot appear twice.']})
     confirmed = Counter()
+    quantities_by_lot = Counter()
     eligible_subtotal = Decimal('0')
     eligible_product_ids = {target['product_id'] for target in targets}
+    lot_ids = sorted({line.get('confirmed_lot_id') or set_items[line['recipe_set_item_id']].lot_id
+                      for line in submitted if line['recipe_set_item_id'] in set_items})
+    locked_lots = {lot.pk: lot for lot in StoreLot.objects.select_for_update().select_related('product')
+                   .filter(pk__in=lot_ids).order_by('pk')}
+    # Price, expiry and coupon validity share the confirmation instant after
+    # waiting on all transaction locks (including a possible time boundary).
+    now = timezone.now()
+    if now >= coupon.expires_at:
+        raise Conflict('Coupon has expired.')
+    if payload['verified_at'] > now:
+        raise ValidationError({'verified_at': ['Confirmation time cannot be in the future.']})
+    if payload['verified_at'] < coupon.issued_at:
+        raise ValidationError({'verified_at': ['Confirmation time cannot precede coupon issuance.']})
+    priced = {}
     for line in submitted:
         item = set_items.get(line['recipe_set_item_id'])
         if item is None or item.lot.branch_id != branch_id:
@@ -291,11 +311,28 @@ def redeem_verified_coupon(*, staff, token, branch_id, payload):
             raise Conflict('The selected product changed after coupon issuance.')
         if line['verified_quantity'] > selected.get('quantity', 0):
             raise ValidationError({'items': ['Purchased quantity exceeds the selected recipe-set quantity.']})
+        confirmed_lot_id = line.get('confirmed_lot_id') or item.lot_id
+        lot = locked_lots.get(confirmed_lot_id)
+        if lot is None or lot.branch_id != branch_id or lot.product_id != item.lot.product_id:
+            raise ValidationError({'items': ['Confirmed lot must be the same product at this branch.']})
+        if not lot.active or not lot.product.active or lot.expiry_date < timezone.localdate(now) or (
+            lot.expiry_date == timezone.localdate(now) and lot.expiry_time is not None
+            and lot.expiry_time <= timezone.localtime(now).time().replace(tzinfo=None)
+        ):
+            raise Conflict('Confirmed lot is inactive or expired.')
+        price = effective_lot_price(lot, at=now)
+        if line['confirmed_unit_price'] != price.unit_price:
+            raise ValidationError({'items': ['Confirmed unit price differs from the current server price.']})
+        quantities_by_lot[lot.pk] += line['verified_quantity']
+        priced[item.pk] = (lot, price)
         confirmed[item.lot.product_id] += line['verified_quantity']
         if item.lot.product_id in eligible_product_ids:
-            eligible_subtotal += line['verified_quantity'] * line['confirmed_unit_price']
-        if item.lot.waste_reduction_eligible and item.lot.product.net_weight_grams is None:
+            eligible_subtotal += line['verified_quantity'] * price.unit_price
+        if lot.waste_reduction_eligible and lot.product.net_weight_grams is None:
             raise Conflict('Weight is missing for a waste-reduction eligible product.')
+    for lot_id, quantity in quantities_by_lot.items():
+        if locked_lots[lot_id].quantity < quantity:
+            raise Conflict('Confirmed lot has insufficient stock.')
     for target in targets:
         if target['required'] and confirmed[target['product_id']] < target['required_quantity']:
             raise ValidationError({'items': ['Required purchased products or quantities are missing.']})
@@ -321,12 +358,26 @@ def redeem_verified_coupon(*, staff, token, branch_id, payload):
         raise Conflict('Coupon or request key has already been redeemed.') from None
     for line in submitted:
         item = set_items[line['recipe_set_item_id']]
-        RedemptionItem.objects.create(
+        lot, price = priced[item.pk]
+        redemption_item = RedemptionItem.objects.create(
             redemption=redemption, recipe_set_item=item,
             verified_quantity=line['verified_quantity'],
             confirmed_unit_price=line['confirmed_unit_price'],
-            unit_weight_grams_snapshot=item.lot.product.net_weight_grams,
-            waste_reduction_eligible_snapshot=item.lot.waste_reduction_eligible,
+            confirmed_lot=lot, base_sale_price_snapshot=price.base_sale_price,
+            time_sale_discount_snapshot=price.time_sale_discount,
+            price_calculated_at=now,
+            unit_weight_grams_snapshot=lot.product.net_weight_grams,
+            waste_reduction_eligible_snapshot=lot.waste_reduction_eligible,
+        )
+        # A purchased line has one movement, even when several lines share a lot.
+        before = lot.quantity
+        lot.quantity -= line['verified_quantity']
+        lot.save(update_fields=['quantity'])
+        StockMovement.objects.create(
+            lot=lot, branch_id=branch_id, quantity_delta=-line['verified_quantity'],
+            quantity_before=before, quantity_after=lot.quantity,
+            kind=StockMovement.Kind.REDEMPTION, actor=staff,
+            reason='Confirmed coupon purchase', redemption_item=redemption_item,
         )
     AuditLog.objects.create(
         action=AuditLog.Action.REDEEM, actor=staff, branch_id=branch_id, coupon=coupon,

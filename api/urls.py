@@ -16,8 +16,9 @@ from .dashboard_views import BranchDashboardView
 from .store_catalog_views import (
     PublicBranchListView, PublicBranchDetailView, PublicLotListView,
     PublicLotDetailView, StaffLotListView, StaffLotDetailView,
-    StaffProductListView,
+    StaffLotAdjustmentView, StaffProductListView,
 )
+from .time_sale_views import TimeSaleListView, TimeSaleDetailView
 from .management_views import (
     BranchSettingsView, BranchMembershipView, ManagedCampaignListView,
     CampaignListView, CampaignDetailView,
@@ -46,6 +47,9 @@ urlpatterns = [
     path('branches/<int:branch_id>/lots/<int:lot_id>', PublicLotDetailView.as_view(), name='api-public-lot-detail'),
     path('branches/<int:branch_id>/inventory/lots', StaffLotListView.as_view(), name='api-staff-lots'),
     path('branches/<int:branch_id>/inventory/lots/<int:lot_id>', StaffLotDetailView.as_view(), name='api-staff-lot-detail'),
+    path('branches/<int:branch_id>/inventory/lots/<int:lot_id>/adjustments', StaffLotAdjustmentView.as_view(), name='api-staff-lot-adjustments'),
+    path('branches/<int:branch_id>/time-sales', TimeSaleListView.as_view(), name='api-time-sales'),
+    path('branches/<int:branch_id>/time-sales/<int:window_id>', TimeSaleDetailView.as_view(), name='api-time-sale-detail'),
     path('branches/<int:branch_id>/products', StaffProductListView.as_view(), name='api-staff-products'),
     path('auth/csrf', CsrfView.as_view(), name='api-csrf'),
     path('auth/login', LoginView.as_view(), name='api-login'),

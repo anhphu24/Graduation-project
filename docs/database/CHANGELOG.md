@@ -19,3 +19,9 @@
 - Removed the root SQLite file only after its SHA-256 matched an integrity-checked local checkpoint copy. No legacy data was imported and no production database or backup was touched.
 - Retired the SQLite deployment source and workflow. Production deployment for the new architecture remains unconfigured and requires a separate PostgreSQL cutover plan.
 - Re-ran the complete 25-test PostgreSQL suite, including concurrent coupon redemption, and confirmed no migration drift or unapplied migrations.
+
+## 2026-12-15 — Phase 3.4B backend pricing and stock transaction
+
+- Added per-lot Japan-time discount schedule fields, actual purchased-lot and checkout-price snapshots, and a StockMovement audit model through additive migrations.
+- Confirmed purchases deduct actual purchased quantities only once in the coupon redemption transaction. Recipe-set and coupon acquisition still do not reserve or deduct stock.
+- Historical redemptions and current application database records are not backfilled or modified. The new migration is verified on a dedicated PostgreSQL test database; persistent database application requires separate authorization.

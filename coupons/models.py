@@ -174,6 +174,10 @@ class RedemptionItem(models.Model):
     recipe_set_item = models.ForeignKey('recipes.RecipeSetItem', on_delete=models.PROTECT, related_name='redemption_items')
     verified_quantity = models.SmallIntegerField()
     confirmed_unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    confirmed_lot = models.ForeignKey('catalog.StoreLot', on_delete=models.PROTECT, null=True, blank=True, related_name='confirmed_redemption_items')
+    base_sale_price_snapshot = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    time_sale_discount_snapshot = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    price_calculated_at = models.DateTimeField(null=True, blank=True)
     unit_weight_grams_snapshot = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     waste_reduction_eligible_snapshot = models.BooleanField()
 
@@ -200,6 +204,10 @@ class RedemptionItem(models.Model):
                 raise ValidationError({'recipe_set_item': 'Item must belong to the coupon recipe set.'})
             if self.redemption.branch_id != self.recipe_set_item.recipe_set.branch_id:
                 raise ValidationError({'recipe_set_item': 'Item must belong to the redemption branch.'})
+        if self.confirmed_lot_id and self.recipe_set_item_id:
+            if (self.confirmed_lot.branch_id != self.recipe_set_item.recipe_set.branch_id
+                    or self.confirmed_lot.product_id != self.recipe_set_item.lot.product_id):
+                raise ValidationError({'confirmed_lot': 'Confirmed lot must be the same product at this branch.'})
 
     def save(self, *args, **kwargs):
         self.full_clean()

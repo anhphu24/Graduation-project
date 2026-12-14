@@ -2,10 +2,18 @@
 
 from decimal import Decimal
 
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from catalog.models import ProductImage, ProductMaster, StoreLot
+from catalog.pricing import effective_lot_price
 from stores.models import Branch
+
+
+def _display_price(obj):
+    if not hasattr(obj, '_effective_display_price'):
+        obj._effective_display_price = effective_lot_price(obj)
+    return obj._effective_display_price
 
 
 class StrictSerializer(serializers.Serializer):
@@ -58,22 +66,34 @@ class LotPublicSerializer(serializers.ModelSerializer):
     branch_id = serializers.IntegerField(read_only=True)
     product = ProductPublicSerializer(read_only=True)
     availability = serializers.SerializerMethodField()
+    effective_unit_price = serializers.SerializerMethodField()
+    time_sale_window_id = serializers.SerializerMethodField()
 
     class Meta:
         model = StoreLot
         fields = (
             'id', 'branch_id', 'product', 'regular_price', 'sale_price',
-            'expiry_date', 'date_kind', 'availability',
+            'expiry_date', 'date_kind', 'availability', 'effective_unit_price', 'time_sale_window_id',
         )
 
     def get_availability(self, obj) -> str:
         return 'CURRENTLY_LISTED'
+
+    @extend_schema_field(serializers.DecimalField(max_digits=10, decimal_places=2))
+    def get_effective_unit_price(self, obj):
+        return str(_display_price(obj).unit_price.quantize(Decimal('0.01')))
+
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
+    def get_time_sale_window_id(self, obj):
+        return _display_price(obj).time_sale_window_id
 
 
 class LotStaffSerializer(serializers.ModelSerializer):
     branch_id = serializers.IntegerField(read_only=True)
     product_id = serializers.IntegerField(read_only=True)
     product = ProductStaffSerializer(read_only=True)
+    effective_unit_price = serializers.SerializerMethodField()
+    time_sale_window_id = serializers.SerializerMethodField()
 
     class Meta:
         model = StoreLot
@@ -81,8 +101,40 @@ class LotStaffSerializer(serializers.ModelSerializer):
             'id', 'branch_id', 'product_id', 'product', 'lot_code', 'quantity',
             'regular_price', 'sale_price', 'expiry_date', 'expiry_time',
             'date_kind', 'active', 'shelf_location', 'waste_reduction_eligible',
-            'recommendation_enabled', 'featured_rank',
+            'recommendation_enabled', 'featured_rank', 'effective_unit_price', 'time_sale_window_id',
         )
+
+    @extend_schema_field(serializers.DecimalField(max_digits=10, decimal_places=2))
+    def get_effective_unit_price(self, obj):
+        return str(_display_price(obj).unit_price.quantize(Decimal('0.01')))
+
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
+    def get_time_sale_window_id(self, obj):
+        return _display_price(obj).time_sale_window_id
+
+
+class AdjustmentRequestSerializer(StrictSerializer):
+    request_key = serializers.UUIDField()
+    quantity_delta = serializers.IntegerField()
+    reason = serializers.CharField(max_length=255, allow_blank=False, trim_whitespace=True)
+
+    def validate_quantity_delta(self, value):
+        if value == 0:
+            raise serializers.ValidationError('Quantity change must be nonzero.')
+        return value
+
+
+class StockMovementSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    lot_id = serializers.IntegerField()
+    branch_id = serializers.IntegerField()
+    quantity_delta = serializers.IntegerField()
+    quantity_before = serializers.IntegerField()
+    quantity_after = serializers.IntegerField()
+    kind = serializers.CharField()
+    reason = serializers.CharField()
+    request_key = serializers.UUIDField(allow_null=True)
+    created_at = serializers.DateTimeField()
 
 
 class LotCreateSerializer(StrictSerializer):

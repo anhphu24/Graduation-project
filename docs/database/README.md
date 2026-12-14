@@ -2,7 +2,7 @@
 
 This directory documents the implemented Django schema: `accounts`, `stores`, `catalog`, `recipes`, and `coupons` plus Django's auth/Admin tables. The canonical `config.settings_greenfield` installs these apps and accepts only exact local PostgreSQL targets. It contains no reservation/order model or inventory-hold workflow. The React frontend connects to the Django REST API through the local Vite proxy.
 
-Read [SCHEMA.md](SCHEMA.md), [ERD.md](ERD.md), [RELATIONSHIPS.md](RELATIONSHIPS.md), [DATA_DICTIONARY.md](DATA_DICTIONARY.md), [CONSTRAINTS.md](CONSTRAINTS.md), [MIGRATION_PLAN.md](MIGRATION_PLAN.md), and [CHANGELOG.md](CHANGELOG.md). All eight documents describe the same greenfield model.
+Read [SCHEMA.md](SCHEMA.md), [ERD.md](ERD.md), [RELATIONSHIPS.md](RELATIONSHIPS.md), [DATA_DICTIONARY.md](DATA_DICTIONARY.md), [CONSTRAINTS.md](CONSTRAINTS.md), [MIGRATION_PLAN.md](MIGRATION_PLAN.md), and [CHANGELOG.md](CHANGELOG.md). These documents cover the original greenfield schema and the additive Phase 3.4B pricing/stock changes. Repository migrations and persistent database migration status are separate: the new migration is verified only against an isolated test database until the Project Owner authorizes an application database update.
 
 ## Local development/test databases
 

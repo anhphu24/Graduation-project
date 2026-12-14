@@ -214,6 +214,10 @@ SPECTACULAR_SETTINGS = {
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
     'SERVE_PERMISSIONS': ['rest_framework.permissions.AllowAny'],
+    'ENUM_NAME_OVERRIDES': {
+        'CouponDiscountKindEnum': [('yen', 'Yen'), ('percent', 'Percent')],
+        'TimeSaleDiscountKindEnum': [('fixed', 'Fixed yen'), ('percent', 'Percent')],
+    },
 }
 
 CSRF_FAILURE_VIEW = 'api.errors.csrf_failure'

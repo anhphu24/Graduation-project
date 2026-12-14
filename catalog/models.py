@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q, F
@@ -102,6 +103,54 @@ class StoreLot(models.Model):
 
     def __str__(self):
         return f'{self.branch_id}:{self.lot_code}'
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+
+class StockMovement(models.Model):
+    class Kind(models.TextChoices):
+        REDEMPTION = 'redemption', 'Coupon redemption'
+        ADJUSTMENT = 'adjustment', 'Manual adjustment'
+        LEGACY_PATCH = 'legacy_patch', 'Legacy quantity patch'
+
+    lot = models.ForeignKey(StoreLot, on_delete=models.PROTECT, related_name='stock_movements')
+    branch = models.ForeignKey('stores.Branch', on_delete=models.PROTECT, related_name='stock_movements')
+    quantity_delta = models.IntegerField()
+    quantity_before = models.PositiveIntegerField()
+    quantity_after = models.PositiveIntegerField()
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='stock_movements')
+    reason = models.CharField(max_length=255)
+    redemption_item = models.OneToOneField('coupons.RedemptionItem', on_delete=models.PROTECT, null=True, blank=True, related_name='stock_movement')
+    request_key = models.UUIDField(null=True, blank=True, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['lot', 'created_at'], name='catalog_move_lot_time_idx'),
+            models.Index(fields=['branch', 'created_at'], name='catalog_move_branch_time_idx'),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=~Q(quantity_delta=0), name='catalog_move_nonzero'),
+            models.CheckConstraint(condition=Q(quantity_after__gte=0), name='catalog_move_after_nonnegative'),
+            models.CheckConstraint(condition=Q(quantity_after=F('quantity_before') + F('quantity_delta')), name='catalog_move_balance'),
+        ]
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.lot_id and self.branch_id and self.lot.branch_id != self.branch_id:
+            errors['branch'] = 'Movement branch must match the lot.'
+        if self.quantity_delta == 0 or self.quantity_after != self.quantity_before + self.quantity_delta:
+            errors['quantity_after'] = 'Movement quantities are inconsistent.'
+        if self.kind == self.Kind.REDEMPTION and (not self.redemption_item_id or self.quantity_delta >= 0 or self.request_key):
+            errors['redemption_item'] = 'Redemption movement requires one deducted item.'
+        if self.kind == self.Kind.ADJUSTMENT and (not self.request_key or self.redemption_item_id or not self.reason.strip()):
+            errors['request_key'] = 'Manual adjustment requires a request key and reason.'
+        if errors:
+            raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
         self.full_clean()

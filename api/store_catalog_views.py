@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from catalog.api_services import (
-    create_product_master, create_store_lot, update_store_lot, visible_lots_for_branch,
+    adjust_store_lot, create_product_master, create_store_lot, update_store_lot, visible_lots_for_branch,
 )
 from catalog.models import ProductMaster, StoreLot
 from stores.models import Branch
@@ -18,6 +18,7 @@ from .pagination import SafePageNumberPagination
 from .permissions import HasBranchMembership, IsStoreStaff
 from .serializers import ApiErrorSerializer
 from .store_catalog_serializers import (
+    AdjustmentRequestSerializer, StockMovementSerializer,
     BranchPublicSerializer, LotCreateSerializer, LotPublicSerializer,
     LotStaffSerializer, LotUpdateSerializer, PageOfBranchesSerializer,
     PageOfPublicLotsSerializer, PageOfStaffLotsSerializer,
@@ -160,6 +161,19 @@ class StaffLotDetailView(APIView):
                                data=serializer.validated_data)
         return Response(LotStaffSerializer(lot).data)
 
+
+class StaffLotAdjustmentView(APIView):
+    permission_classes = [IsStoreStaff, HasBranchMembership]
+
+    @extend_schema(operation_id='adjust_branch_inventory_lot', request=AdjustmentRequestSerializer,
+                   responses={200: StockMovementSerializer, 201: StockMovementSerializer, **ERRORS})
+    def post(self, request, branch_id, lot_id):
+        serializer = AdjustmentRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        movement, created = adjust_store_lot(
+            staff=request.user, branch_id=branch_id, lot_id=lot_id, **serializer.validated_data,
+        )
+        return Response(StockMovementSerializer(movement).data, status=201 if created else 200)
 
 class StaffProductListView(APIView):
     permission_classes = [IsStoreStaff, HasBranchMembership]

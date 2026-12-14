@@ -14,7 +14,7 @@ from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
-from catalog.models import ProductMaster, StoreLot
+from catalog.models import ProductMaster, StockMovement, StoreLot
 from coupons.models import CouponRedemption, CouponTargetProduct, CouponTemplate, RedemptionItem
 from recipes.models import Recipe, RecipeIngredient, RecipeStep
 from stores.models import Branch, Chain, Membership
@@ -114,6 +114,7 @@ class IntegrationAccountTests(TestCase):
         )
 
         # Rerunning the seed must not redeem an existing coupon whose test redemption was removed.
+        StockMovement.objects.all().delete()
         RedemptionItem.objects.all().delete()
         CouponRedemption.objects.all().delete()
         SeedCommand().seed()

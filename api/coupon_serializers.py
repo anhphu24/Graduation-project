@@ -102,6 +102,7 @@ class ExpectedItemSerializer(serializers.Serializer):
     required_quantity = serializers.IntegerField()
     required = serializers.BooleanField()
     eligible = serializers.BooleanField()
+    candidate_lots = serializers.ListField(child=serializers.DictField(), required=False)
 
 
 class VerifyResponseSerializer(serializers.Serializer):
@@ -114,6 +115,7 @@ class PurchaseLineRequestSerializer(StrictSerializer):
     recipe_set_item_id = serializers.IntegerField(min_value=1)
     verified_quantity = serializers.IntegerField(min_value=1)
     confirmed_unit_price = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
+    confirmed_lot_id = serializers.IntegerField(min_value=1, required=False)
 
 
 class RedemptionRequestSerializer(StrictSerializer):
@@ -127,6 +129,10 @@ class RedemptionLineSerializer(serializers.Serializer):
     recipe_set_item_id = serializers.IntegerField()
     verified_quantity = serializers.IntegerField()
     confirmed_unit_price = serializers.DecimalField(max_digits=10, decimal_places=2)
+    confirmed_lot_id = serializers.IntegerField(allow_null=True)
+    base_sale_price_snapshot = serializers.DecimalField(max_digits=10, decimal_places=2, allow_null=True)
+    time_sale_discount_snapshot = serializers.DecimalField(max_digits=10, decimal_places=2, allow_null=True)
+    price_calculated_at = serializers.DateTimeField(allow_null=True)
     unit_weight_grams_snapshot = serializers.DecimalField(max_digits=10, decimal_places=2, allow_null=True)
     waste_reduction_eligible_snapshot = serializers.BooleanField()
 

@@ -1,5 +1,7 @@
 # Phase 3.4A　時間帯別割引・購入確定後の在庫更新（設計案）
 
+> この文書は 2026年12月14日時点の設計検討記録です。Q34-01～Q34-07 はその後 Project Owner が承認しました。採用した規則と実装済みの契約は [業務要件](../BUSINESS_REQUIREMENTS.md)・[API 契約](../API_CONTRACT.md)・[Phase 3.4B 実装記録](PHASE34B_BACKEND_IMPLEMENTATION.md)を正本とします。以下の「未決定」「未提供」表現は当時の状態を示します。
+
 **作成日：** 2026年12月14日
 **状態：** Project Owner の業務判断待ち。アプリケーションコード、DB、既存の学術提出用 XLSX は変更しない。
 **対象：** 既存の React 17画面、Django REST API、PostgreSQL。POS、注文、予約、在庫引当、オンライン決済は対象外。

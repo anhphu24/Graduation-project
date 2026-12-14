@@ -17,10 +17,14 @@ Food Rescue は、食品ロスの削減を目的とする卒業制作です。�
 - クーポン条件の公開・管理、利用者自身のクーポンの取得・発行 API
 - 食材セット作成とクーポン発行を一つの PostgreSQL トランザクションで行う取得 API（同一内容の再送は既存結果を返す）
 - 店舗スタッフ向けのクーポン照合と、確認した購入商品・数量・税込販売価格に基づく利用記録 API
+- ロット別の時間帯割引価格、レジ確定時の価格再検証、実購入数量の一回限りの在庫減算と在庫移動監査
+- 管理者による時間帯設定と、管理者・編集者による理由付き在庫調整 API
 - 確認済み購入記録から食品ロス削減量、CO₂削減量、関連売上高を集計する店舗ダッシュボード API
 - 開発環境用 OpenAPI スキーマ `/api/schema/` と Swagger UI `/api/docs/`
 
 クーポン利用時の購入対象はレジ担当者が手動で確認します。対象商品と必要数量はクーポン条件から判定し、割引額は発行時の条件と確認済みの税込販売価格から円単位で計算します。発行時に在庫を確保・減算しません。公開レシピは内容確認後に Django Admin で承認し、保存済みの編集レシピと AI レシピを扱います。AI を設定した場合、承認済みレシピを店舗在庫に基づいて推薦し、管理者・編集者が非公開の下書きを生成できます。AI を利用できない場合は承認済みレシピにフォールバックします。POS 連携、オンライン決済、注文・予約機能は対象外です。独立した React フロントエンドは REST API を利用します。
+
+時間帯割引は現在の税込販売価格を基準に在庫ロット単位で先に計算し、その後で発行時に保存したクーポン条件を適用します。レジ確定時にはサーバーが現物ロット・数量・有効単価を再検証し、成功した購入数量だけを一度減算します。旧画面の購入確認形式と在庫ロット更新 API は移行期間中も利用でき、数量の変更は在庫移動に記録します。追加 migration は専用 PostgreSQL テスト DB で検証し、既存の永続 DB には別途承認なく適用しません。
 
 ## 使用技術
 
@@ -126,7 +130,7 @@ $env:FOOD_RESCUE_INTEGRATION_CREDENTIALS_FILE = '<リポジトリ外のJSONフ�
 .\.venv\Scripts\python.exe manage.py showmigrations
 $env:FOOD_RESCUE_DB_TARGET = 'phase2_dev'
 $env:FOOD_RESCUE_PG_NAME = 'food_rescue_phase2_dev'
-.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks catalog.test_integration_setup recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests api.test_accounts api.test_store_catalog api.test_recipes api.test_management api.test_dashboard api.test_recipe_sets api.test_coupons api.test_coupon_acquisition api.test_ai_recipes --keepdb --noinput
+.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks catalog.test_integration_setup recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests api.test_accounts api.test_store_catalog api.test_recipes api.test_management api.test_dashboard api.test_recipe_sets api.test_coupons api.test_coupon_acquisition api.test_ai_recipes api.test_phase34b --keepdb --noinput
 $env:FOOD_RESCUE_DB_TARGET = 'integration_dev'
 $env:FOOD_RESCUE_PG_NAME = 'food_rescue_integration_dev'
 .\.venv\Scripts\python.exe manage.py spectacular --validate --fail-on-warn --file NUL
@@ -139,6 +143,7 @@ PostgreSQL のテストデータベースを初めて作成するために、ロ
 - [業務要件](docs/BUSINESS_REQUIREMENTS.md)：確定した O-01・O-02・O-09 と、継続検討中の項目を区別
 - [データベース資料](docs/database/README.md)と[テーブル設計書](docs/テーブル設計書/26_テーブル設計書.xlsx)
 - [API 契約](docs/API_CONTRACT.md)：既存操作、食材セット・クーポン一括取得操作と AI 関連操作の権限、入出力、画面対応を記載
+- [Phase 3.4B 実装記録](docs/architecture/PHASE34B_BACKEND_IMPLEMENTATION.md)：承認済みの時間帯割引・在庫更新規則、段階的な API 移行と migration 運用を記載
 - [Phase 3.2 統合検証記録](docs/PHASE32_INTEGRATION.md)：17画面の接続範囲、試験結果、確認上の制約を記載
 - [Phase 3.3D 結合修正記録](docs/PHASE33D_INTEGRATION.md)：17画面の最新接続判定、期限切れデモ在庫の補充、レジ利用確定と残る境界を記載
 - [シーケンス図](docs/シーケンス図/24_シーケンス図.xlsx)、[クラス図](docs/クラス図/25_クラス図.xlsx)、[ユースケース記述・テスト仕様書](docs/ユースケース記述テスト仕様書/07_ユースケース記述テスト仕様書.xlsx)

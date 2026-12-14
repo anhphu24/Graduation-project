@@ -11,7 +11,7 @@ from api.errors import Conflict
 from stores.models import Branch
 from stores.permissions import can_manage_branch, has_branch_role
 
-from .models import ProductMaster, StoreLot
+from .models import ProductMaster, StoreLot, StockMovement
 
 
 def _authorized_branch(*, staff, branch_id):
@@ -100,6 +100,7 @@ def update_store_lot(*, staff, branch_id, lot_id, data):
     if not has_branch_role(staff, branch, {'manager', 'editor'}):
         raise PermissionDenied('Inventory management permission is required.')
     lot = get_object_or_404(StoreLot.objects.select_for_update().select_related('product'), pk=lot_id, branch=branch)
+    previous_quantity = lot.quantity
     for field, value in data.items():
         setattr(lot, field, value)
     if lot.sale_price > lot.regular_price:
@@ -109,4 +110,43 @@ def update_store_lot(*, staff, branch_id, lot_id, data):
         lot.save()
     except ModelValidationError as error:
         raise _model_validation(error) from error
+    if lot.quantity != previous_quantity:
+        StockMovement.objects.create(
+            lot=lot, branch=branch, quantity_delta=lot.quantity - previous_quantity,
+            quantity_before=previous_quantity, quantity_after=lot.quantity,
+            kind=StockMovement.Kind.LEGACY_PATCH, actor=staff,
+            reason='Existing inventory quantity PATCH',
+        )
     return lot
+
+
+@transaction.atomic
+def adjust_store_lot(*, staff, branch_id, lot_id, request_key, quantity_delta, reason):
+    branch = _authorized_branch(staff=staff, branch_id=branch_id)
+    if not has_branch_role(staff, branch, {'manager', 'editor'}):
+        raise PermissionDenied('Inventory adjustment permission is required.')
+    if not reason.strip() or quantity_delta == 0:
+        raise ValidationError({'quantity_delta': ['A nonzero change and reason are required.']})
+    # Locking the branch serializes request-key checks even when the movement is absent.
+    Branch.objects.select_for_update().get(pk=branch.pk)
+    existing = StockMovement.objects.filter(request_key=request_key).first()
+    if existing:
+        if (existing.kind == StockMovement.Kind.ADJUSTMENT and existing.branch_id == branch_id
+                and existing.lot_id == lot_id and existing.actor_id == staff.pk
+                and existing.quantity_delta == quantity_delta
+                and existing.reason == reason):
+            return existing, False
+        raise Conflict('Adjustment request key belongs to different data.')
+    lot = get_object_or_404(StoreLot.objects.select_for_update(), pk=lot_id, branch=branch)
+    before = lot.quantity
+    after = before + quantity_delta
+    if after < 0:
+        raise Conflict('Insufficient stock for this adjustment.')
+    lot.quantity = after
+    lot.save(update_fields=['quantity'])
+    movement = StockMovement.objects.create(
+        lot=lot, branch=branch, quantity_delta=quantity_delta, quantity_before=before,
+        quantity_after=after, kind=StockMovement.Kind.ADJUSTMENT, actor=staff,
+        reason=reason, request_key=request_key,
+    )
+    return movement, True
