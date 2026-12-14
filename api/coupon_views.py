@@ -8,11 +8,14 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from coupons.api_services import issue_recipe_set_coupon, redeem_verified_coupon, verify_coupon
+from coupons.api_services import (
+    acquire_recipe_set_coupon, issue_recipe_set_coupon, redeem_verified_coupon, verify_coupon,
+)
 from coupons.models import CouponTemplate, CustomerCoupon
 from stores.models import Branch
 
 from .coupon_serializers import (
+    CouponAcquisitionRequestSerializer, CouponAcquisitionResponseSerializer,
     CouponIssueRequestSerializer, CouponSerializer, PaginatedCouponSerializer,
     PaginatedTemplateSerializer, RedemptionRequestSerializer,
     RedemptionSerializer, TemplateSerializer, VerifyRequestSerializer,
@@ -20,6 +23,7 @@ from .coupon_serializers import (
 )
 from .pagination import SafePageNumberPagination
 from .permissions import HasBranchMembership, IsCustomer, IsStoreStaff
+from .recipe_set_serializers import RecipeSetOutputSerializer
 from .serializers import ApiErrorSerializer
 
 
@@ -78,6 +82,24 @@ class MyCouponsView(APIView):
         serializer.is_valid(raise_exception=True)
         coupon, created = issue_recipe_set_coupon(customer=request.user, **serializer.validated_data)
         return Response(CouponSerializer(coupon).data, status=201 if created else 200)
+
+
+class CouponAcquisitionView(APIView):
+    permission_classes = [IsCustomer]
+
+    @extend_schema(operation_id='acquire_recipe_set_coupon', request=CouponAcquisitionRequestSerializer,
+                   responses={200: CouponAcquisitionResponseSerializer,
+                              201: CouponAcquisitionResponseSerializer, **ERROR_RESPONSES})
+    def post(self, request):
+        serializer = CouponAcquisitionRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        coupon, recipe_set, created = acquire_recipe_set_coupon(
+            customer=request.user, **serializer.validated_data,
+        )
+        return Response({
+            'coupon': CouponSerializer(coupon).data,
+            'recipe_set': RecipeSetOutputSerializer(recipe_set).data,
+        }, status=201 if created else 200)
 
 
 class MyCouponDetailView(APIView):

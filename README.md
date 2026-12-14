@@ -15,6 +15,7 @@ Food Rescue は、食品ロスの削減を目的とする卒業制作です。�
 - 承認済みレシピの検索・食材の在庫照合、保存済みレシピと食材セットの API
 - 任意設定の Gemini API による承認済みレシピの推薦順位付けと、店舗管理者・編集者向けの非公開レシピ下書き生成
 - クーポン条件の公開・管理、利用者自身のクーポンの取得・発行 API
+- 食材セット作成とクーポン発行を一つの PostgreSQL トランザクションで行う取得 API（同一内容の再送は既存結果を返す）
 - 店舗スタッフ向けのクーポン照合と、確認した購入商品・数量・税込販売価格に基づく利用記録 API
 - 確認済み購入記録から食品ロス削減量、CO₂削減量、関連売上高を集計する店舗ダッシュボード API
 - 開発環境用 OpenAPI スキーマ `/api/schema/` と Swagger UI `/api/docs/`
@@ -125,7 +126,7 @@ $env:FOOD_RESCUE_INTEGRATION_CREDENTIALS_FILE = '<リポジトリ外のJSONフ�
 .\.venv\Scripts\python.exe manage.py showmigrations
 $env:FOOD_RESCUE_DB_TARGET = 'phase2_dev'
 $env:FOOD_RESCUE_PG_NAME = 'food_rescue_phase2_dev'
-.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks catalog.test_integration_setup recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests api.test_accounts api.test_store_catalog api.test_recipes api.test_management api.test_dashboard api.test_recipe_sets api.test_coupons api.test_ai_recipes --keepdb --noinput
+.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks catalog.test_integration_setup recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests api.test_accounts api.test_store_catalog api.test_recipes api.test_management api.test_dashboard api.test_recipe_sets api.test_coupons api.test_coupon_acquisition api.test_ai_recipes --keepdb --noinput
 $env:FOOD_RESCUE_DB_TARGET = 'integration_dev'
 $env:FOOD_RESCUE_PG_NAME = 'food_rescue_integration_dev'
 .\.venv\Scripts\python.exe manage.py spectacular --validate --fail-on-warn --file NUL
@@ -137,7 +138,7 @@ PostgreSQL のテストデータベースを初めて作成するために、ロ
 
 - [業務要件](docs/BUSINESS_REQUIREMENTS.md)：確定した O-01・O-02・O-09 と、継続検討中の項目を区別
 - [データベース資料](docs/database/README.md)と[テーブル設計書](docs/テーブル設計書/26_テーブル設計書.xlsx)
-- [API 契約](docs/API_CONTRACT.md)：既存38操作と AI 関連２操作の権限、入出力、画面対応を記載
+- [API 契約](docs/API_CONTRACT.md)：既存操作、食材セット・クーポン一括取得操作と AI 関連操作の権限、入出力、画面対応を記載
 - [Phase 3.2 統合検証記録](docs/PHASE32_INTEGRATION.md)：17画面の接続範囲、試験結果、確認上の制約を記載
 - [Phase 3.3D 結合修正記録](docs/PHASE33D_INTEGRATION.md)：17画面の最新接続判定、期限切れデモ在庫の補充、レジ利用確定と残る境界を記載
 - [シーケンス図](docs/シーケンス図/24_シーケンス図.xlsx)、[クラス図](docs/クラス図/25_クラス図.xlsx)、[ユースケース記述・テスト仕様書](docs/ユースケース記述テスト仕様書/07_ユースケース記述テスト仕様書.xlsx)

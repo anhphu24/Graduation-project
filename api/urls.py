@@ -2,7 +2,7 @@ from django.urls import path
 from rest_framework.permissions import AllowAny
 from .views import CsrfView, LoginView, LogoutView, MeView
 from .coupon_views import (
-    CashierRedemptionView, CashierVerifyView, MyCouponDetailView,
+    CashierRedemptionView, CashierVerifyView, CouponAcquisitionView, MyCouponDetailView,
     MyCouponsView, PublicCouponTemplateListView,
 )
 from .recipe_set_views import RecipeSetCreateView, RecipeSetDetailView
@@ -67,6 +67,7 @@ urlpatterns = [
     path('branches/<int:branch_id>/coupon-templates/manage', ManagedCampaignListView.as_view(), name='api-managed-coupon-templates'),
     path('branches/<int:branch_id>/coupon-templates/<int:template_id>', CampaignDetailView.as_view(), name='api-coupon-template-detail'),
     path('me/coupons', MyCouponsView.as_view(), name='api-my-coupons'),
+    path('me/coupon-acquisitions', CouponAcquisitionView.as_view(), name='api-coupon-acquisitions'),
     path('me/coupons/<uuid:token>', MyCouponDetailView.as_view(), name='api-my-coupon-detail'),
     path('branches/<int:branch_id>/coupons/verify', CashierVerifyView.as_view(), name='api-cashier-verify'),
     path('branches/<int:branch_id>/coupons/<uuid:token>/redemptions', CashierRedemptionView.as_view(), name='api-cashier-redemption'),

@@ -4,6 +4,8 @@ from rest_framework import serializers
 
 from coupons.models import CouponRedemption
 
+from .recipe_set_serializers import RecipeSetCreateSerializer, RecipeSetOutputSerializer
+
 
 class StrictSerializer(serializers.Serializer):
     def to_internal_value(self, data):
@@ -77,6 +79,15 @@ class PaginatedCouponSerializer(serializers.Serializer):
 class CouponIssueRequestSerializer(StrictSerializer):
     template_id = serializers.IntegerField(min_value=1)
     recipe_set_id = serializers.IntegerField(min_value=1)
+
+
+class CouponAcquisitionRequestSerializer(RecipeSetCreateSerializer):
+    template_id = serializers.IntegerField(min_value=1)
+
+
+class CouponAcquisitionResponseSerializer(serializers.Serializer):
+    coupon = CouponSerializer()
+    recipe_set = RecipeSetOutputSerializer()
 
 
 class VerifyRequestSerializer(StrictSerializer):

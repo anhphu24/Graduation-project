@@ -7,6 +7,7 @@ callers, but cannot produce the purchase evidence required by this API.
 from collections import Counter
 from decimal import Decimal, ROUND_DOWN
 
+from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -16,6 +17,7 @@ from api.errors import Conflict
 from accounts.models import Profile
 from recipes.models import RecipeSet
 from recipes.api_services import public_recipes
+from recipes.services import create_recipe_set
 from stores.models import Branch
 from stores.permissions import can_manage_branch
 
@@ -81,6 +83,49 @@ def _same_issued_coupon(existing, recipe_set_id):
     except Conflict:
         return False
     return True
+
+
+def _same_acquisition(existing, *, branch_id, recipe_id, items):
+    """Match a retry to persisted, complete purchase evidence, independent of item order."""
+    recipe_set = existing.recipe_set
+    if not recipe_set or recipe_set.branch_id != branch_id or recipe_set.recipe_id != recipe_id:
+        return False
+    try:
+        _required_targets(existing.eligibility_snapshot)
+        _selected_items(existing.eligibility_snapshot)
+    except Conflict:
+        return False
+    requested = sorted((item['lot_id'], item['quantity']) for item in items)
+    recorded = sorted((item.lot_id, item.quantity) for item in recipe_set.items.all())
+    return requested == recorded
+
+
+@transaction.atomic
+def acquire_recipe_set_coupon(*, customer, template_id, branch_id, recipe_id, items):
+    """Create the recipe set and coupon as one operation; return exact retries safely."""
+    if not customer.is_active or not Profile.objects.filter(user=customer, role='customer').exists():
+        raise PermissionDenied('An active customer account is required.')
+
+    # Serialize all acquisitions by this customer before checking the unique offer.
+    # Unlike locking an absent coupon row, the customer row exists on every request.
+    locked_customer = get_user_model().objects.select_for_update().get(pk=customer.pk)
+    if not locked_customer.is_active or not Profile.objects.filter(user=locked_customer, role='customer').exists():
+        raise PermissionDenied('An active customer account is required.')
+    existing = CustomerCoupon.objects.select_related('recipe_set').filter(
+        customer=customer, template_id=template_id,
+    ).first()
+    if existing:
+        if _same_acquisition(existing, branch_id=branch_id, recipe_id=recipe_id, items=items):
+            return existing, existing.recipe_set, False
+        raise Conflict('A coupon for this offer has already been issued with different ingredients.')
+
+    recipe_set = create_recipe_set(
+        customer=customer, branch_id=branch_id, recipe_id=recipe_id, items=items,
+    )
+    coupon, created = issue_recipe_set_coupon(
+        customer=customer, template_id=template_id, recipe_set_id=recipe_set.pk,
+    )
+    return coupon, recipe_set, created
 
 
 @transaction.atomic
