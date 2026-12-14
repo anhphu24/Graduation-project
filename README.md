@@ -122,21 +122,24 @@ $env:FOOD_RESCUE_INTEGRATION_CREDENTIALS_FILE = '<リポジトリ外のJSONフ�
 
 ## テスト実行方法
 
-上記の環境変数を設定した PowerShell で実行します。Django のテストランナーは接続先を対応する `test_` データベースに固定し、アプリケーションデータを変更しません。以下は既存の独立した `test_food_rescue_phase2_dev` を再利用するローカル検証手順です。`food_rescue_phase2_dev` 自体には書き込みません。
+Codex を使わずに、バックエンドのリポジトリルートから共通のローカル検証コマンドを実行できます。Windows PowerShell では `python`、Linux では `python3` を使用します。Django の実行には `.venv` の Python が自動選択されます。
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py check
-.\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
-.\.venv\Scripts\python.exe manage.py showmigrations
-$env:FOOD_RESCUE_DB_TARGET = 'phase2_dev'
-$env:FOOD_RESCUE_PG_NAME = 'food_rescue_phase2_dev'
-.\.venv\Scripts\python.exe manage.py test accounts.tests stores.tests catalog.tests catalog.schema_checks catalog.test_integration_setup recipes.tests recipes.schema_checks coupons.tests coupons.schema_checks coupons.postgres_checks api.tests api.test_accounts api.test_store_catalog api.test_recipes api.test_management api.test_dashboard api.test_recipe_sets api.test_coupons api.test_coupon_acquisition api.test_ai_recipes api.test_phase34b --keepdb --noinput
-$env:FOOD_RESCUE_DB_TARGET = 'integration_dev'
-$env:FOOD_RESCUE_PG_NAME = 'food_rescue_integration_dev'
-.\.venv\Scripts\python.exe manage.py spectacular --validate --fail-on-warn --file NUL
+python scripts/verify_local.py --mode backend
+python scripts/verify_local.py --mode frontend
+python scripts/verify_local.py --mode full
+python scripts/verify_local.py --mode focused --backend-target api.test_phase34b
+python scripts/verify_local.py --mode focused --frontend-test-file src/api/acquisition.test.ts
+python scripts/verify_local.py --mode browser
 ```
 
-PostgreSQL のテストデータベースを初めて作成するために、ロールに `CREATEDB` 権限が必要な場合があります。`--keepdb` は既存の専用テストデータベースを再利用します。
+Linux では同じリポジトリルートから `python3 scripts/verify_local.py --mode full` を実行します。フロントエンドが兄弟ディレクトリ以外にある場合は `--frontend-root /path/to/food-rescue-frontend` を指定します。
+
+`backend` は Django check、migration の差分確認、OpenAPI 検証、全 PostgreSQL テストを実行します。`frontend` は既存の npm テスト、TypeScript、Vite ビルドを実行します。`full` は両方です。`focused` は指定したテストだけを実行します。各実行の詳細ログ、`summary.json`、`summary.md` は Git 管理外の `artifacts/verification/` に保存され、件数・失敗・スキップ・時間・終了コードを確認できます。
+
+ローカルの DB テストは既存の `test_food_rescue_phase2_dev` の名前・所有者・loopback 接続を確認した後に `--keepdb` で実行します。対象 DB が存在しない場合はテストを開始せず失敗として記録します。`food_rescue_phase2_dev` と `food_rescue_integration_dev` のアプリケーションデータは変更しません。自動テスト中は Gemini/Tavily の呼び出しを無効化します。GitHub Actions は専用の使い捨て PostgreSQL サービスと `scripts/run_ci.sh` を使用します。
+
+`browser` は自動 E2E テスト用のモードです。現在はテストスクリプトと隔離済み Django サーバーの起動手順が未整備のため、安全に `NOT_RUN` と終了コード 3 を返します。これはブラウザーでの受入確認が成功したという意味ではありません。独立 QA と画面・業務フローの受入基準は引き続き必要です。
 
 ## 設計書・関連リポジトリ
 

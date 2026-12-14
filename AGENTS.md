@@ -8,6 +8,13 @@
 - The versioned Django REST API serves the independent React frontend. Verify the actual browser-to-PostgreSQL path before claiming an end-to-end flow.
 - Run proportionate Django and PostgreSQL checks. Do not commit, push, deploy or change production data without explicit authorization.
 
+## Local verification
+
+- Use `python scripts/verify_local.py --mode full` from this repository; other modes are `backend`, `frontend`, `focused` and `browser`. It works on Windows and Linux, reuses the project test helper and npm scripts, and writes detailed logs plus concise JSON/Markdown summaries under ignored `artifacts/verification/`.
+- Local Django tests are permitted only after the runner verifies the existing `test_food_rescue_phase2_dev` database, owner, loopback connection and exact Django TEST target. It runs with `--keepdb` and disables Gemini/Tavily providers. Never point tests at a persistent application database.
+- `focused` requires `--backend-target api.test_phase34b` and/or `--frontend-test-file src/api/acquisition.test.ts`. `browser` reports `NOT_RUN` until a real E2E runner and its isolated Django database bootstrap are verified; do not substitute a simple HTTP smoke for browser acceptance.
+- `scripts/run_ci.sh` remains for GitHub Actions' disposable PostgreSQL service and runs the complete Django suite. Independent QA and the phase acceptance gate remain mandatory.
+
 ## Codex agent team
 
 - The main Codex thread owns scope, handoffs, and final acceptance. Work directly for small tasks and keep at most two delegated threads open. Use project_pm only for explicitly delegated coordination.

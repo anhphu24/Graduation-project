@@ -20,7 +20,7 @@ from _project import (InputError, configure_console, emit, positive_timeout, pro
 RUNNERS = ("auto", "django", "pytest", "unittest", "maven", "gradle", "jest", "vitest")
 
 
-def command_for(root, runner, python, targets, report):
+def command_for(root, runner, python, targets, report, keepdb=False):
     for target in targets:
         if target.startswith("-") or "\x00" in target:
             raise InputError("Targets must be test selectors, not command-line options.")
@@ -29,7 +29,7 @@ def command_for(root, runner, python, targets, report):
             raise InputError("Django runner requires manage.py")
         if any("/" in target or "\\" in target or target.endswith(".py") for target in targets):
             raise InputError("Django targets must be dotted labels, e.g. tests.integration.test_customer_flow")
-        return [python, "manage.py", "test", *targets, "--noinput"]
+        return [python, "manage.py", "test", *targets, "--noinput", *(["--keepdb"] if keepdb else [])]
     if runner == "pytest":
         return [python, "-m", "pytest", *targets, "--junitxml", str(report)]
     if runner == "unittest":
@@ -133,7 +133,7 @@ def classify(result, runner, report, root, before):
     return result
 
 
-def execute_tests(root, runner="auto", targets=(), python=None, dry_run=False, timeout=120):
+def execute_tests(root, runner="auto", targets=(), python=None, dry_run=False, timeout=120, keepdb=False):
     detected = test_runners(root)
     if runner == "auto":
         if not detected:
@@ -141,6 +141,8 @@ def execute_tests(root, runner="auto", targets=(), python=None, dry_run=False, t
         if len(detected) > 1:
             raise InputError(f"Multiple test runners detected: {', '.join(detected)}. Select --runner explicitly.")
         runner = detected[0]
+    if keepdb and runner != "django":
+        raise InputError("--keepdb is supported only for Django.")
     interpreter = python_for(root, python)
     inventory = python_test_definitions(root, targets) if runner in {"django", "pytest", "unittest"} else None
     warnings = []
@@ -153,12 +155,12 @@ def execute_tests(root, runner="auto", targets=(), python=None, dry_run=False, t
     if dry_run:
         # No temporary directory, dependency probe, process, report or cache is created.
         report = Path("<temporary-test-report.json>" if runner in {"jest", "vitest"} else "<temporary-junit.xml>")
-        command = command_for(root, runner, interpreter, list(targets), report)
+        command = command_for(root, runner, interpreter, list(targets), report, keepdb=keepdb)
         return {"status": "DRY_RUN", "exit_code": 0, "message": f"Selected {runner}; nothing executed.",
                 "runner": runner, "inventory": inventory, "checks": [{"name": runner, "kind": "test", "argv": command}], "warnings": warnings}
     with tempfile.TemporaryDirectory(prefix="skill-tests-") as temporary:
         report = Path(temporary) / ("tests.json" if runner in {"jest", "vitest"} else "tests.xml")
-        command = command_for(root, runner, interpreter, list(targets), report)
+        command = command_for(root, runner, interpreter, list(targets), report, keepdb=keepdb)
         before = java_reports(root) if runner in {"maven", "gradle"} else {}
         if runner in {"django", "pytest"}:
             module = "django" if runner == "django" else "pytest"
@@ -183,11 +185,15 @@ def main(argv=None):
     parser.add_argument("--target", action="append", default=[], help="Repeat for test files, dotted Django labels, or Java test selectors; no flags.")
     parser.add_argument("--python", help="Python executable, otherwise project .venv or current Python.")
     parser.add_argument("--timeout", type=positive_timeout, default=120)
+    parser.add_argument("--keepdb", action="store_true", help="Django only: reuse an existing isolated test database.")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true", help="Print machine-readable result, including captured logs.")
     args = parser.parse_args(argv)
     try:
-        result = execute_tests(project_root(args.root), args.runner, args.target, args.python, args.dry_run, args.timeout)
+        if args.keepdb and args.runner not in {"auto", "django"}:
+            raise InputError("--keepdb is supported only for Django.")
+        result = execute_tests(project_root(args.root), args.runner, args.target, args.python,
+                               args.dry_run, args.timeout, keepdb=args.keepdb)
     except (InputError, OSError, ValueError) as error:
         result = {"status": "MISSING_TOOL" if isinstance(error, FileNotFoundError) else "ERROR",
                   "exit_code": 3 if isinstance(error, FileNotFoundError) else 2, "message": str(error)}
