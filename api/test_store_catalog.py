@@ -117,6 +117,23 @@ class StoreCatalogApiTests(TestCase):
             'branch_id': self.branch.pk, 'lot_id': self.lot.pk,
         }).status_code, 200)
 
+    def test_public_lot_exposes_recorded_origin_without_inventing_one(self):
+        path = f'/api/v1/branches/{self.branch.pk}/lots'
+        kwargs = {'branch_id': self.branch.pk}
+        self.assertIsNone(self.call(PublicLotListView, 'get', path, kwargs=kwargs)
+                          .data['results'][0]['product']['origin'])
+        self.product.origin = '茨城県'
+        self.product.save(update_fields=['origin'])
+        response = self.call(PublicLotDetailView, 'get', f'{path}/{self.lot.pk}',
+                             kwargs={**kwargs, 'lot_id': self.lot.pk})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['product']['origin'], '茨城県')
+        staff_response = self.call(StaffLotListView, 'get',
+                                   f'/api/v1/branches/{self.branch.pk}/inventory/lots',
+                                   user=self.staff, kwargs=kwargs)
+        self.assertEqual(staff_response.status_code, 200)
+        self.assertEqual(staff_response.data['results'][0]['product']['origin'], '茨城県')
+
     def test_public_lot_search_and_category_do_not_override_visibility(self):
         url = f'/api/v1/branches/{self.branch.pk}/lots?q=トマト&category=野菜'
         self.assertEqual(self.call(PublicLotListView, 'get', url,

@@ -140,6 +140,31 @@ class IntegrationAccountTests(TestCase):
             quantity__gt=0, expiry_date__gte=timezone.localdate(),
         ).count(), current_count)
 
+    def test_seed_replenishes_all_demo_branches_without_rewriting_history(self):
+        SeedCommand().seed()
+        original_ids = set(StoreLot.objects.values_list('pk', flat=True))
+        original_count = len(original_ids)
+        redemption_count = CouponRedemption.objects.count()
+        expired = timezone.localdate() - timedelta(days=1)
+        StoreLot.objects.filter(pk__in=original_ids).update(expiry_date=expired)
+
+        SeedCommand().seed()
+        self.assertEqual(StoreLot.objects.filter(pk__in=original_ids,
+                                                 expiry_date=expired).count(), original_count)
+        self.assertEqual(CouponRedemption.objects.count(), redemption_count)
+        for code, expected in (('DEMO-SHIBUYA', 31), ('DEMO-SHINJUKU', 31),
+                               ('DEMO-YOKOHAMA', 8)):
+            branch = Branch.objects.get(store_code=code)
+            current = StoreLot.objects.filter(
+                branch=branch, active=True, quantity__gt=0,
+                expiry_date__gte=timezone.localdate(),
+            )
+            self.assertEqual(current.count(), expected)
+        self.assertEqual(StoreLot.objects.count(), original_count + 70)
+        SeedCommand().seed()
+        self.assertEqual(StoreLot.objects.count(), original_count + 70)
+        self.assertEqual(CouponRedemption.objects.count(), redemption_count)
+
     def test_provision_creates_four_roles_once_without_changing_passwords(self):
         SeedCommand().seed()
         with tempfile.TemporaryDirectory() as directory:

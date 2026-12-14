@@ -42,14 +42,14 @@ class ProductPublicSerializer(serializers.ModelSerializer):
         model = ProductMaster
         fields = (
             'id', 'chain_id', 'name', 'description', 'category', 'jan',
-            'storage', 'allergens', 'spec', 'net_weight_grams', 'images',
+            'storage', 'allergens', 'spec', 'origin', 'net_weight_grams', 'images',
         )
 
 
 class ProductStaffSerializer(ProductPublicSerializer):
     class Meta(ProductPublicSerializer.Meta):
         fields = ProductPublicSerializer.Meta.fields + (
-            'origin', 'default_price_ex_tax', 'tax_rate_percent', 'stock_unit',
+            'default_price_ex_tax', 'tax_rate_percent', 'stock_unit',
             'default_recipe_role', 'active',
         )
 

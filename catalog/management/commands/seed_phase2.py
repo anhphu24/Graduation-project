@@ -135,6 +135,16 @@ DEMO_CO2_FACTOR_KG_PER_KG = Decimal('2.12')
 class Command(BaseCommand):
     help = 'Seed fictional supermarket data in the isolated integration PostgreSQL database.'
 
+    @staticmethod
+    def create_replenishment_lot(*, branch, code, defaults):
+        """Use a new code when today's earlier demo lot is no longer sellable."""
+        candidate = code
+        suffix = 2
+        while StoreLot.objects.filter(branch=branch, lot_code=candidate).exists():
+            candidate = f'{code}-{suffix:02d}'
+            suffix += 1
+        return StoreLot.objects.create(branch=branch, lot_code=candidate, **defaults)
+
     def handle(self, *args, **options):
         db = settings.DATABASES['default']
         if (settings.SETTINGS_MODULE != 'config.settings_greenfield'
@@ -213,8 +223,8 @@ class Command(BaseCommand):
                     branch=branch, product=product, active=True,
                     quantity__gt=0, expiry_date__gte=today,
                 ).exists():
-                    StoreLot.objects.get_or_create(
-                        branch=branch, lot_code=f'DEMO-{branch.pk}-{idx+1}-R{today:%Y%m%d}',
+                    self.create_replenishment_lot(
+                        branch=branch, code=f'DEMO-{branch.pk}-{idx+1}-R{today:%Y%m%d}',
                         defaults={
                             'product': product, 'quantity': 8 + idx,
                             'regular_price': Decimal('250.00'), 'sale_price': Decimal('180.00'),
@@ -340,8 +350,8 @@ class Command(BaseCommand):
                         branch=branch, product=product, active=True,
                         quantity__gt=0, expiry_date__gte=today,
                     ).exists():
-                        StoreLot.objects.get_or_create(
-                            branch=branch, lot_code=f'DEMO33-{index:02d}-{today:%Y%m%d}',
+                        self.create_replenishment_lot(
+                            branch=branch, code=f'DEMO33-{index:02d}-{today:%Y%m%d}',
                             defaults={'product': product, 'quantity': 12,
                                       'regular_price': Decimal(price),
                                       'sale_price': Decimal(max(1, price - max(10, price // 5))),

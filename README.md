@@ -139,6 +139,7 @@ PostgreSQL のテストデータベースを初めて作成するために、ロ
 - [データベース資料](docs/database/README.md)と[テーブル設計書](docs/テーブル設計書/26_テーブル設計書.xlsx)
 - [API 契約](docs/API_CONTRACT.md)：既存38操作と AI 関連２操作の権限、入出力、画面対応を記載
 - [Phase 3.2 統合検証記録](docs/PHASE32_INTEGRATION.md)：17画面の接続範囲、試験結果、確認上の制約を記載
+- [Phase 3.3D 結合修正記録](docs/PHASE33D_INTEGRATION.md)：17画面の最新接続判定、期限切れデモ在庫の補充、レジ利用確定と残る境界を記載
 - [シーケンス図](docs/シーケンス図/24_シーケンス図.xlsx)、[クラス図](docs/クラス図/25_クラス図.xlsx)、[ユースケース記述・テスト仕様書](docs/ユースケース記述テスト仕様書/07_ユースケース記述テスト仕様書.xlsx)
 - [Food Rescue フロントエンド](https://github.com/anhphu24/food-rescue-frontend)
 
