@@ -1,0 +1,55 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 45
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　時間帯別価格の表示とレジ再確認（設計案）
+actor "利用者／店舗担当者" as U
+boundary "C02・C03／S05画面" as B
+control "商品・レジAPI" as V
+control "有効価格判定" as S
+entity "販売時間帯・ロット・発行時の券条件" as M
+database "PostgreSQL" as DB
+
+U -> B : 商品を表示／購入内容を確認する
+B -> V : 店舗・ロットを指定して価格を要求する
+V -> S : サーバー時刻を東京時間で評価する
+S -> M : 有効日・時間帯・対象・期限を照合する
+M -> DB : 店舗の時間帯と現行ロットを取得する
+DB --> M : 適用候補と販売価格・数量
+alt 有効な時間帯がある
+  S -> S : 承認された計算元・端数規則で有効価格を算出する
+else 有効な時間帯がない
+  S -> S : 現行の販売価格を採用する
+end
+S --> V : 有効価格・計算時刻・適用条件
+V --> B : 同じ価格根拠を表示する
+B --> U : 表示時点の税込参考価格を示す
+
+opt S05で券を利用確定する
+  U -> B : 現物ロット・数量・税込単価を確認する
+  B -> V : X2へ確認明細・要求IDを送る
+  V -> S : 確定時のサーバー時刻で価格を再判定する
+  S -> M : 発行時の券条件と価格の変更を確認する
+  M -> DB : ロット・券条件を取引内で参照する
+  DB --> M : 現在価格と不変の券条件
+  alt 確認単価と適用価格が一致する
+    S --> V : 承認された併用規則で券額を再計算する
+    V --> B : 利用確定結果を返す
+  else 価格が変わった／併用規則に不適合
+    S --> V : 確定を拒否し価格差異を返す
+    V --> B : 再確認を促す
+  end
+end
+note over S,M
+  時間帯割引の対象・計算元・端数・クーポン併用・
+  発行後の価格変更は Project Owner の判断待ち。
+  本図は API と責任分界の設計案を示す。
+end note
+@enduml

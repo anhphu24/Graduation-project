@@ -1,0 +1,63 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Yu Gothic"
+skinparam defaultFontSize 18
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 45
+skinparam dpi 220
+skinparam ArrowColor #222222
+skinparam ParticipantBorderColor #222222
+skinparam ParticipantBackgroundColor #FFFFFF
+title Food Rescue　購入確定後の在庫減算（設計案）
+actor "店舗担当者" as U
+boundary "レジ確認画面 S05" as B
+control "券利用API X2" as V
+control "redeem_verified_coupon" as S
+entity "券・ロット・購入明細・在庫移動" as M
+database "PostgreSQL" as DB
+
+U -> B : 現物の商品・ロット・数量・税込単価を確認する
+B -> V : 券ID・要求ID・購入明細・割引を送る
+V -> S : 認証・CSRF・店舗権限を検証する
+S -> DB : 単一トランザクションを開始する
+S -> M : クーポンを排他ロックし要求IDを照合する
+M -> DB : SELECT FOR UPDATE（クーポン）
+DB --> M : 最新の券利用状態
+alt 同一要求ID・同一の正規化明細で確定済み
+  M --> S : 保存済み結果
+  S --> V : 在庫を再減算せず同じ結果を返す
+else 利用済み・異なる要求
+  M --> S : 再利用不可
+  S -> DB : 取引を取り消す
+  S --> V : 409を返す
+else 未使用
+  S -> M : 現物ロットをID昇順で排他ロックする
+  M -> DB : SELECT FOR UPDATE（対象ロット）
+  DB --> M : 数量・店舗・商品・期限・価格
+  S -> S : 商品・数量・権限・有効価格・券額を再検証する
+  alt 在庫不足・価格差異・期限切れ・入力不正
+    S -> DB : 取引を取り消す
+    S --> V : 項目別エラー／409を返す
+  else 購入条件に適合
+    S -> M : 券利用・購入明細・監査を保存する
+    S -> M : 確認数量だけロットを減算する
+    M -> DB : 数量下限付き更新と一意な在庫移動を保存する
+    alt 保存失敗・並行取引で数量不足
+      DB --> S : 制約違反／更新件数不足
+      S -> DB : 全変更をロールバックする
+      S --> V : 確定失敗を返す
+    else すべて成功
+      S -> DB : 一回だけコミットする
+      S --> V : 確定結果・残数量を返す
+      V --> B : 利用済み状態を表示する
+      B --> U : 購入確定を知らせる
+    end
+  end
+end
+note over S,DB
+  セット保存・券発行・X1照合では減算しない。
+  店外販売の手動調整は別の監査付き取引とし、
+  券利用件数・CO₂・関連売上には加えない。
+end note
+@enduml

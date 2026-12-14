@@ -1,6 +1,6 @@
 # Food Rescue — yêu cầu nghiệp vụ
 
-**Trạng thái:** Thảo luận các quyết định còn mở của Phase 2.7.2 được hoãn (**DEFERRED**). **Ngày rà soát:** 2026-12-05. React sử dụng Django REST API và PostgreSQL trong môi trường tích hợp. Project Owner đã chốt O-01, O-02, ma trận quyền O-09, việc chỉ công khai recipe đã duyệt và cách tính dashboard từ xác nhận của thu ngân. Những phần còn mở được ghi theo đúng ID bên dưới; hành vi giao diện hoặc dữ liệu thử không phải chính sách sản phẩm.
+**Trạng thái:** Thảo luận các quyết định còn mở của Phase 2.7.2 được hoãn (**DEFERRED**). **Ngày rà soát:** 2026-12-14. React sử dụng Django REST API và PostgreSQL trong môi trường tích hợp. Project Owner đã chốt O-01, O-02, ma trận quyền O-09, việc chỉ công khai recipe đã duyệt và cách tính dashboard từ xác nhận của thu ngân. Những phần còn mở được ghi theo đúng ID bên dưới; hành vi giao diện hoặc dữ liệu thử không phải chính sách sản phẩm.
 
 ## レシピ探索・出典・公開の原則（Phase 3.3B）
 
@@ -154,8 +154,16 @@ Hợp đồng URI, payload, quyền và lỗi của các API đã có nằm tron
 | O-07 | **Đã chốt một phần:** thu ngân đối chiếu thủ công sản phẩm khách mua; trách nhiệm khi sai/thiếu món và quy trình ngoại lệ vẫn cần quyết định. | S05, audit, quyền và chống gian lận |
 | O-08 | **Đã chốt một phần:** không tích hợp POS trong phạm vi tốt nghiệp; thời điểm xác nhận, xử lý lỗi mạng, hoàn tác và đối soát ngoại lệ vẫn cần quyết định. | Tính đúng giao dịch, endpoint redeem, yêu cầu vận hành |
 | O-09 | **Đã chốt:** sản phẩm mới cần JAN; dữ liệu cũ thiếu JAN được giữ. Manager quản lý cửa hàng/nhân viên/sản phẩm/tồn kho/chiến dịch; editor quản lý sản phẩm/tồn kho/chiến dịch; staff đọc dữ liệu trong phạm vi và xác minh/dùng coupon. Membership phải active, tôn trọng phạm vi branch/chain; ProductMaster dùng chung chỉ được ghi bởi manager/editor cấp chain. Vai trò cũ rỗng không có quyền quản lý. | S02/S02-B/S04/S06, Membership và API |
-| O-10 | Dữ liệu tồn kho là tham khảo hay thời gian thực; cập nhật từ đâu, xử lý lô hết hàng/đổi giá thế nào? | C02/C05, StoreLot, coupon đã cấp |
+| O-10 | **Đã chốt một phần:** không trừ tồn khi lưu bộ nguyên liệu hoặc cấp coupon; trừ đúng số lượng khách thực mua sau khi thu ngân xác nhận thành công, chống trừ lặp và âm kho. Bán ngoài Food Rescue được điều chỉnh thủ công có lý do. Độ mới của số liệu hiển thị, cách xử lý lô hết hàng và đổi giá sau khi cấp coupon vẫn cần chốt. | C02/C05/S03/S05, StoreLot, coupon đã cấp |
 | O-11 | **Đã chốt một phần:** dashboard tính kg thực phẩm cứu được từ lượng và trọng lượng sản phẩm đủ điều kiện thu ngân xác nhận; CO₂ dùng hệ số cấu hình đã lưu; doanh thu liên quan là giá bán đủ điều kiện trừ giảm giá thực tế; không đếm coupon chưa dùng hoặc lần dùng lặp. Giới hạn coupon/ngày, giảm đồng loạt 50%, cấp bậc/điểm thưởng và bản đồ vẫn cần quyết định. | Dashboard S01, dữ liệu purchase xác nhận; tránh đưa demo thành nghiệp vụ chưa duyệt |
+
+### Phase 3.4A：時間帯別割引と購入確定後の在庫更新
+
+**確定事項：** レシピセット保存・クーポン発行・券の照合では在庫を減らさない。店舗担当者が現物の商品と数量を確認し、券利用確定が成功したときに限り、確認済み購入数量を一度だけ在庫から減らす。負数在庫、重複減算、店舗をまたぐ更新を禁止し、取引と監査記録を一体として扱う。店外購入の数量変更は理由付きの手動調整として区別し、券利用件数や食品ロス・CO₂・関連売上の集計には含めない。POS、注文、予約、在庫引当は導入しない。
+
+**設計提案：** 店舗別の時間帯と対象商品の有効価格をサーバーで判定し、利用者画面とレジ画面で同じ価格根拠を使用する。発行時に保存したクーポン条件と確認済み購入履歴は保持する。レジ利用確定 API 内で現物ロットを排他ロックし、数量更新と在庫移動履歴を単一の PostgreSQL 取引に保存する。仕様・画面影響・移行計画・受入試験は[Phase 3.4A 設計案](architecture/PHASE34A_PRICING_INVENTORY_DESIGN.md)に記す。
+
+**未決定事項：** 時間帯値引きの対象・計算元・端数、クーポンとの併用、券発行後の価格変更、現物ロットの選択範囲、曜日・深夜の扱い、設定と手動調整の権限。Q34-01〜Q34-07 として設計案に列挙し、Project Owner の承認前に価格計算・在庫減算・DB migration を実装しない。O-01〜O-11 の ID と従来の意味は維持する。
 
 ## 9. Lộ trình MVP tạm thời và điểm dừng nghiệp vụ
 

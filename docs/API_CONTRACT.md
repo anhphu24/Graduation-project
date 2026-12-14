@@ -1,5 +1,7 @@
 # Food Rescue REST API contract (Phase 3.1)
 
+> Phase 3.4A の時間帯別価格と購入確定後の在庫更新は、[設計案](architecture/PHASE34A_PRICING_INVENTORY_DESIGN.md)に記した未承認の差分です。既存の P1/P2/P1b/P2b、P6、X1/X2、S06 の公開契約を変更したものではありません。時間帯設定 API と在庫調整 API も未提供です。価格の基準・併用・発行後変更等は Project Owner の判断後に本契約へ反映します。
+
 **Status:** The operations in the inventory below are implemented under `/api/v1/` with Django REST Framework and drf-spectacular. The 24-table academic design is represented by Django models and migrations. The separate `food_rescue_integration_dev` PostgreSQL database has been migrated and populated for frontend integration; the pre-existing `food_rescue_phase2_dev` application database has not been migrated by Phase 3.2. React calls these APIs through the Vite `/api` proxy during local development. This contract describes the interface for the independent [React frontend](https://github.com/anhphu24/food-rescue-frontend) and this Django/PostgreSQL backend. See [Business Requirements](BUSINESS_REQUIREMENTS.md), [database schema](database/README.md), and the [academic table design](テーブル設計書/26_テーブル設計書.xlsx).
 
 ## 1. Database baseline and change boundary
