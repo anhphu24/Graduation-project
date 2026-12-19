@@ -1,6 +1,8 @@
 import json
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.test import Client, TestCase, override_settings
 
 from accounts.models import Profile
@@ -47,6 +49,24 @@ class CustomerAccountApiTests(TestCase):
         self.assertEqual(self.post_registration({'email': 'new@example.test', 'password': '123'}).status_code, 400)
         self.assertEqual(self.post_registration({'email': 'new@example.test', 'password': 'valid-password-123-test'}).status_code, 201)
         self.assertEqual(User.objects.get(username='legacy-no-email').email, '')
+
+    def test_registration_requires_complete_valid_input_and_leaves_no_account(self):
+        base = {'email': 'invalid-form@example.test', 'password': 'valid-password-123-test'}
+        for payload in ({'email': base['email']}, {'password': base['password']},
+                        {**base, 'email': 'not-an-email'},
+                        {**base, 'password_confirmation': 'different'}):
+            with self.subTest(fields=tuple(payload)):
+                self.assertEqual(self.post_registration(payload).status_code, 400)
+        self.assertFalse(User.objects.exists())
+        self.assertFalse(Profile.objects.exists())
+
+    def test_profile_creation_failure_rolls_back_new_user(self):
+        with patch.object(Profile.objects, 'create', side_effect=ValidationError('Invalid profile')):
+            response = self.post_registration({'email': 'rollback@example.test',
+                                               'password': 'valid-password-123-test'})
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(User.objects.filter(email='rollback@example.test').exists())
+        self.assertFalse(Profile.objects.exists())
 
     @override_settings(LOGIN_IP_LIMIT=1)
     def test_registration_is_rate_limited_by_client_ip(self):
