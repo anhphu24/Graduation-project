@@ -123,7 +123,7 @@ Get-Service postgresql*
 
 登録画面でエラーが出た場合は、ブラウザーの Network で `POST /api/v1/auth/register`（成功時 201）、直後の `POST /api/v1/auth/login`（200）、商品一覧の GET を区別してください。価格関連の migration が不足すると、登録と独立して在庫ロットの取得が 500 になります。登録が 201 なら、同じアカウントでログインできます。
 
-起動後は `http://127.0.0.1:8000/admin/` で Django Admin にアクセスできます。開発環境では `http://127.0.0.1:8000/api/docs/` から API 仕様を確認できます。
+利用者の商品一覧は `http://127.0.0.1:3000/#/products`、店舗アカウントのダッシュボードは `http://127.0.0.1:3000/#/store` です。管理サイトの権限は店舗ロールと別に管理します。起動後は `http://127.0.0.1:8000/admin/` で Django Admin にアクセスできます。開発環境では `http://127.0.0.1:8000/api/docs/` から API 仕様を確認できます。
 
 統合用 DB には、架空のレシピセットとレジ確認までを含むデモデータを投入できます。現在の初期データは架空の２チェーン・３店舗、商品40件、承認済みレシピ13件、複数の在庫ロットとクーポン条件を収録します。既存データを残したまま投入でき、`seed_phase2` の再実行は同じ商品・レシピ・利用履歴を重複作成しません。在庫の期限が過ぎた場合は、既存ロットを改変せず新しいデモ用ロットを追加するため、在庫ロットの総数は実行日によって変わります。画面で使用する利用者・管理者・編集者・スタッフのテストアカウントは、Git 管理外の JSON ファイルを `FOOD_RESCUE_INTEGRATION_CREDENTIALS_FILE` に指定し、`provision_integration_accounts` で一度だけ登録します。JSON には `customer`、`manager`、`editor`、`staff` の各パスワードを設定します。パスワードを README や Git に記載しないでください。既存の未承認レシピを自動承認しません。
 
@@ -133,6 +133,31 @@ $env:FOOD_RESCUE_INTEGRATION_CREDENTIALS_FILE = '<リポジトリ外のJSONフ�
 .\.venv\Scripts\python.exe manage.py provision_integration_accounts
 ```
 
+### デモ用架空データ
+
+開発・卒業制作の発表には架空の店舗、商品、在庫、キャンペーン、利用者、レシピ、取引例を使用できます。産地・製造地・営業時間・連絡先は発表用の設定です。店舗の電話番号には発信できない文字を含めます。実店舗や市販商品の表示には転用しないでください。
+
+既存の統合 DB で台帳を補完する場合は、次の順に対象件数を確認し、実行後に再度プレビューしてください。新規の空の統合 DB は通常の `seed_phase2` で初期化します。
+
+```powershell
+.\.venv\Scripts\python.exe manage.py seed_phase2 --complete-catalogue --dry-run
+.\.venv\Scripts\python.exe manage.py seed_phase2 --complete-catalogue
+.\.venv\Scripts\python.exe manage.py seed_phase2 --complete-catalogue --dry-run
+```
+
+対象は識別できた架空店舗とカタログ商品です。未入力の産地（加工品は製造地）、説明、規格、店舗情報を補完し、入力済みの値と手入力商品を保持します。JAN を持たない既存の種データには店内用番号を補います。既知の例外として、初期データの食パンの旧 JAN は、デモロットとの対応および番号の重複がないことを確認してチェック桁を訂正します。過去の購入・クーポンの履歴、未審査レシピの公開状態、外部資料の出典・ライセンスはこの補完の対象外です。
+
+在庫の確認と補充は、統合環境のバックエンドルートで実行します。
+
+```powershell
+.\.venv\Scripts\python.exe manage.py migrate --plan --check
+.\.venv\Scripts\python.exe manage.py seed_phase2 --status
+.\.venv\Scripts\python.exe manage.py seed_phase2 --replenish-only --dry-run
+.\.venv\Scripts\python.exe manage.py seed_phase2 --replenish-only
+```
+
+`--status` は店舗別の商品数と補充予定数を読み取り専用で表示します。起動時にも同じ確認を行います。補充は架空の3店舗のカタログ商品について、東京の日付で期限内かつ残数のあるロットがない場合に、新しい識別番号のロットを追加します。既存ロットの期限・数量と過去のクーポン取引は保持します。初回の商品・レシピ・キャンペーン登録には通常の `seed_phase2` を使用してください。
+
 ## テスト実行方法
 
 Codex を使わずに、バックエンドのリポジトリルートから共通のローカル検証コマンドを実行できます。Windows PowerShell では `python`、Linux では `python3` を使用します。Django の実行には `.venv` の Python が自動選択されます。
@@ -140,7 +165,7 @@ Codex を使わずに、バックエンドのリポジトリルートから共�
 ```powershell
 python scripts/verify_local.py --mode backend
 python scripts/verify_local.py --mode frontend
-python scripts/verify_local.py --mode full
+python scripts/verify_local.py --mode full --timeout 1800
 python scripts/verify_local.py --mode focused --backend-target api.test_phase34b
 python scripts/verify_local.py --mode focused --frontend-test-file src/api/acquisition.test.ts
 python scripts/verify_local.py --mode browser
@@ -165,4 +190,4 @@ Linux では同じリポジトリルートから `python3 scripts/verify_local.p
 - [シーケンス図](docs/シーケンス図/24_シーケンス図.xlsx)、[クラス図](docs/クラス図/25_クラス図.xlsx)、[ユースケース記述・テスト仕様書](docs/ユースケース記述テスト仕様書/07_ユースケース記述テスト仕様書.xlsx)
 - [Food Rescue フロントエンド](https://github.com/anhphu24/food-rescue-frontend)
 
-VS Code では **File → Open Workspace from File** から `../Food-Rescue.code-workspace` を開きます。両アプリを独立した Git リポジトリとして扱えます。
+VS Code では **File → Open Workspace from File** から `../Food-Rescue.code-workspace` を開きます。両アプリを独立した Git リポジトリとして扱えます。ローカルの「タスクの実行」から `Food Rescue: start local` を選ぶと、既存の `Backend: start Django` と `Frontend: start Vite` をまとめて起動できます。

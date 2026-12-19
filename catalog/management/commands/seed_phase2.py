@@ -2,6 +2,7 @@
 
 import uuid
 import os
+from zoneinfo import ZoneInfo
 from datetime import time, timedelta
 from decimal import Decimal
 
@@ -11,6 +12,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
+from catalog.api_services import visible_lots_for_branch
 from catalog.models import ProductImage, ProductMaster, StoreLot
 from accounts.models import Profile
 from coupons.api_services import issue_recipe_set_coupon, redeem_verified_coupon
@@ -129,6 +131,57 @@ RECIPE_STEPS = {
 }
 
 
+# Fictional label examples for the graduation demonstration, not supplier claims.
+DEMO_LABELS = {
+    'トマト': ('産地：熊本県', '角切りにしてサラダに加えるトマトです。'),
+    '木綿豆腐': ('製造地：東京都', '水切りして炒め物や豆腐サラダに使えます。'),
+    '食パン': ('製造地：神奈川県', '朝食のトーストやサンドイッチに使える食パンです。'),
+    'にんじん': ('産地：北海道', '薄切りにしてスープに、乱切りにして煮物に使えます。'),
+    '玉ねぎ': ('産地：北海道', '薄切りにして炒め物や卵スープに加えられます。'),
+    'じゃがいも': ('産地：北海道', '一口大に切って煮物や温野菜に使えます。'),
+    'キャベツ': ('産地：群馬県', 'ざく切りにして豚肉と炒めるなど、主菜に使えます。'),
+    'レタス': ('産地：長野県', '手でちぎってチーズやきゅうりと合わせるサラダ向けです。'),
+    'きゅうり': ('産地：宮崎県', '輪切りや細切りにしてサラダに加えられます。'),
+    'ほうれん草': ('産地：千葉県', 'おひたしや、しめじと合わせたソテーに使えます。'),
+    '小松菜': ('産地：東京都', '油揚げと一緒に煮びたしにできます。'),
+    '大根': ('産地：神奈川県', '輪切りにして魚と煮たり、おろして薬味にできます。'),
+    '長ねぎ': ('産地：埼玉県', '斜め切りで煮物に、小口切りで薬味に使えます。'),
+    'なす': ('産地：高知県', 'ひき肉と合わせた炒め物などに使えます。'),
+    'ピーマン': ('産地：茨城県', '細切りにして肉野菜炒めの彩りに使えます。'),
+    'しめじ': ('産地：長野県', '小房に分けてソテーや魚の包み焼きに使えます。'),
+    'えのき': ('産地：長野県', '食べやすい長さに切って汁物や蒸し料理に使えます。'),
+    '生しいたけ': ('産地：岩手県', '薄切りにして炒め物や汁物に加えられます。'),
+    '鶏むね肉': ('産地：宮崎県', '一口大に切り、じゃがいもと煮合わせる主菜向けです。'),
+    '豚こま切れ肉': ('産地：鹿児島県', 'キャベツやピーマンと合わせて炒め物に使えます。'),
+    '合いびき肉': ('加工地：東京都', 'なすの炒め物やハンバーグの材料に使えます。'),
+    '卵': ('産地：茨城県', '溶き卵にしてスープや野菜炒めに加えられます。'),
+    '牛乳': ('製造地：北海道', 'シチューやポタージュなどの調理にも使えます。'),
+    'プレーンヨーグルト': ('製造地：群馬県', '果物と合わせたり、ドレッシングの材料にできます。'),
+    'スライスチーズ': ('製造地：北海道', 'トーストにのせたり、サラダにちぎって加えられます。'),
+    '油揚げ': ('製造地：東京都', '細切りにして煮びたしやみそ汁に使えます。'),
+    '絹ごし豆腐': ('製造地：埼玉県', 'さいの目に切って汁物などに加えられます。'),
+    '納豆': ('製造地：茨城県', 'ご飯のほか、うどんの具としても使えます。'),
+    '鮭切り身': ('産地：北海道', 'きのこや野菜と一緒に包み焼きにできます。'),
+    'さば切り身': ('産地：長崎県', '大根と合わせた煮付けなどの主菜向けです。'),
+    'うどん': ('製造地：香川県', '温かい汁うどんや野菜入りの焼きうどんに使えます。'),
+    'バナナ': ('産地：フィリピン', '輪切りにしてヨーグルトやトーストと合わせられます。'),
+    'ブロッコリー': ('産地：埼玉県', '小房に分けて鶏肉と合わせる温サラダに使えます。'),
+    'かぼちゃ': ('産地：北海道', '一口大に切って蒸し物や煮物に使えます。'),
+    '白菜': ('産地：茨城県', '厚揚げやきのこと煮合わせる副菜向けです。'),
+    'もやし': ('産地：栃木県', 'ツナと合わせた炒め物や汁物に使えます。'),
+    '鶏もも肉': ('産地：宮崎県', '野菜と合わせた蒸し料理や照り焼きに使えます。'),
+    '厚揚げ': ('製造地：神奈川県', '食べやすく切って白菜や舞茸と煮合わせます。'),
+    '舞茸': ('産地：新潟県', '手でほぐして煮物や炊き込みご飯に加えられます。'),
+    'ツナ缶': ('製造地：静岡県', '汁を切ってもやし炒めやサラダに使えます。'),
+}
+
+DEMO_BRANCH_LABELS = (
+    ('青空マート（架空）', 'DEMO-SHIBUYA', '渋谷店（架空）', '東京都渋谷区・架空住所', 9, 22, '03-XXXX-0001'),
+    ('青空マート（架空）', 'DEMO-SHINJUKU', '新宿店（架空）', '東京都新宿区・架空住所', 8, 23, '03-XXXX-0002'),
+    ('みどり食品館（架空）', 'DEMO-YOKOHAMA', '横浜店（架空）', '神奈川県横浜市・架空住所', 10, 21, '045-XXX-0003'),
+)
+
+
 DEMO_CO2_FACTOR_KG_PER_KG = Decimal('2.12')
 
 
@@ -145,6 +198,13 @@ class Command(BaseCommand):
             suffix += 1
         return StoreLot.objects.create(branch=branch, lot_code=candidate, **defaults)
 
+    def add_arguments(self, parser):
+        parser.add_argument('--dry-run', action='store_true', help='Preview catalogue completion or replenishment.')
+        modes = parser.add_mutually_exclusive_group()
+        modes.add_argument('--complete-catalogue', action='store_true', help='Complete missing fictional catalogue and branch labels; repair the verified legacy bread JAN.')
+        modes.add_argument('--status', action='store_true', help='Read-only demo catalogue and inventory plan.')
+        modes.add_argument('--replenish-only', action='store_true', help='Insert missing sellable demo lots only.')
+
     def handle(self, *args, **options):
         db = settings.DATABASES['default']
         if (settings.SETTINGS_MODULE != 'config.settings_greenfield'
@@ -154,7 +214,15 @@ class Command(BaseCommand):
                 or db['HOST'] not in {'127.0.0.1', 'localhost'}
                 or db['PORT'] != '5432'):
             raise CommandError('Seed requires the exact local integration PostgreSQL database.')
-        self.seed()
+        dry_run = options.get('dry_run', False)
+        if dry_run and not (options.get('complete_catalogue') or options.get('replenish_only')):
+            raise CommandError('Use --dry-run with --complete-catalogue or --replenish-only.')
+        if options.get('complete_catalogue'):
+            self.complete_catalogue(write=not dry_run)
+        elif options.get('status') or options.get('replenish_only'):
+            self.refresh_demo_lots(write=bool(options.get('replenish_only')) and not dry_run)
+        else:
+            self.seed()
 
     @transaction.atomic
     def seed(self):
@@ -194,10 +262,14 @@ class Command(BaseCommand):
         for name, category, storage, stock_unit, weight, jan in [
             ('トマト', '野菜', ProductMaster.Storage.AMBIENT, '個', Decimal('200.00'), '4901234567894'),
             ('木綿豆腐', '豆腐', ProductMaster.Storage.CHILLED, '丁', Decimal('300.00'), '4901234567900'),
-            ('食パン', 'パン', ProductMaster.Storage.AMBIENT, '袋', Decimal('400.00'), '4901234567919'),
+            ('食パン', 'パン', ProductMaster.Storage.AMBIENT, '袋', Decimal('400.00'), '4901234567917'),
         ]:
+            product = self.canonical_product(chain_id=chain.pk, name=name, expected_jan=jan,
+                                             branches=(shibuya, shinjuku), position=len(products)+1, core=True)
+            if product is None and ProductMaster.objects.filter(chain=chain, name=name).exists():
+                raise CommandError('Unverified same-name demo product; review before initialization.')
             product, _ = ProductMaster.objects.get_or_create(
-                chain=chain, name=name,
+                pk=product.pk if product else None, chain=chain, name=name,
                 defaults={'category': category, 'storage': storage, 'stock_unit': stock_unit, 'jan': jan,
                           'net_weight_grams': weight},
             )
@@ -206,7 +278,7 @@ class Command(BaseCommand):
             product=products[0], storage_key='demo/products/tomato.jpg',
             defaults={'content_type': 'image/jpeg', 'alt_text': 'トマトの参考画像（架空）'}
         )
-        today = timezone.localdate()
+        today = timezone.localdate(timezone=ZoneInfo('Asia/Tokyo'))
         lots = []
         for branch in (shibuya, shinjuku):
             for idx, product in enumerate(products):
@@ -218,21 +290,6 @@ class Command(BaseCommand):
                               'waste_reduction_eligible': True}
                 )
                 lots.append(lot)
-            for idx, product in enumerate(products[:2]):
-                if not StoreLot.objects.filter(
-                    branch=branch, product=product, active=True,
-                    quantity__gt=0, expiry_date__gte=today,
-                ).exists():
-                    self.create_replenishment_lot(
-                        branch=branch, code=f'DEMO-{branch.pk}-{idx+1}-R{today:%Y%m%d}',
-                        defaults={
-                            'product': product, 'quantity': 8 + idx,
-                            'regular_price': Decimal('250.00'), 'sale_price': Decimal('180.00'),
-                            'expiry_date': today + timedelta(days=7),
-                            'date_kind': StoreLot.DateKind.BEST_BEFORE,
-                            'waste_reduction_eligible': True,
-                        },
-                    )
         recipe, _ = Recipe.objects.get_or_create(
             title='トマトと豆腐のサラダ（架空）',
             defaults={'description': 'デモ用の簡単な献立', 'instructions': '食材を切って盛り付ける。',
@@ -315,7 +372,118 @@ class Command(BaseCommand):
                     },
                 )
         self.seed_extended_catalogue(chain=chain, shibuya=shibuya, shinjuku=shinjuku, today=today)
+        self.refresh_demo_lots(write=True)
+        self.complete_labels(write=True)
+        # Training examples are separate from purchase history and replenishment.
+        for code, days, quantity in (('DEMO-EXAMPLE-EXPIRED', -1, 1), ('DEMO-EXAMPLE-EMPTY', 7, 0)):
+            StoreLot.objects.get_or_create(
+                branch=shibuya, lot_code=code,
+                defaults={'product': products[0], 'quantity': quantity,
+                          'regular_price': 250, 'sale_price': 180,
+                          'expiry_date': today + timedelta(days=days),
+                          'date_kind': StoreLot.DateKind.BEST_BEFORE},
+            )
         self.stdout.write(self.style.SUCCESS('Seeded the fictional customer-to-cashier recipe-set flow.'))
+
+    @staticmethod
+    def demo_jan(group, index):
+        # Restricted-circulation identifiers for the fictional catalogue.
+        body = f'2098{group:02d}{index:06d}'
+        check = -sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(body)) % 10
+        return f'{body}{check}'
+
+    @transaction.atomic
+    def complete_catalogue(self, *, write=True):
+        count = 0
+        for group, (chain_name, rows) in enumerate((
+            ('青空マート（架空）', DEMO_PRODUCTS), ('みどり食品館（架空）', SECOND_CHAIN_PRODUCTS),
+        ), start=1):
+            for index, (name, *_rest) in enumerate(rows, start=1):
+                products = ProductMaster.objects.select_for_update() if write else ProductMaster.objects
+                for product in products.filter(
+                    chain__name=chain_name, name=name, jan__isnull=True,
+                ):
+                    # A matching name alone is insufficient to identify an old seeded master.
+                    if not StoreLot.objects.filter(product=product, branch__chain_id=product.chain_id,
+                                                   branch__store_code__in=('DEMO-SHIBUYA', 'DEMO-SHINJUKU', 'DEMO-YOKOHAMA'),
+                                                   lot_code__startswith=f'DEMO33-{index:02d}-').exists():
+                        continue
+                    product.jan = self.demo_jan(group, index)
+                    product.full_clean()
+                    if write:
+                        product.save(update_fields=['jan'])
+                    count += 1
+        corrected = 0
+        breads = ProductMaster.objects.filter(chain__name='青空マート（架空）', name='食パン',
+                                              jan='4901234567919')
+        for product in (breads.select_for_update() if write else breads):
+            branches = Branch.objects.filter(chain_id=product.chain_id,
+                                             store_code__in=('DEMO-SHIBUYA', 'DEMO-SHINJUKU'))
+            if not any(StoreLot.objects.filter(branch=branch, product=product,
+                                               lot_code=f'DEMO-{branch.pk}-3').exists()
+                       for branch in branches):
+                continue
+            if ProductMaster.objects.filter(chain_id=product.chain_id, jan='4901234567917').exists():
+                self.stdout.write('Bread JAN collision; existing identifiers retained.')
+                continue
+            if write:
+                product.jan = '4901234567917'
+                product.full_clean()
+                product.save(update_fields=['jan'])
+            corrected += 1
+        self.stdout.write(f'Demo JAN codes {"added" if write else "planned"}: {count}; '
+                          f'bread checksum corrections: {corrected}')
+
+        self.complete_labels(write=write)
+
+    def complete_labels(self, *, write):
+        product_count = branch_count = 0
+        marked = '（デモ用架空データ）'
+        evidence = {}
+        for chain, code, name, address, start, end, phone in DEMO_BRANCH_LABELS:
+            branches = Branch.objects.select_for_update() if write else Branch.objects
+            branch = branches.filter(chain__name=chain, store_code=code, name=name).first()
+            if branch is None:
+                continue
+            updates = {key: value for key, value in {
+                'address': address, 'open_time': time(start), 'close_time': time(end), 'phone': phone,
+            }.items() if getattr(branch, key) in (None, '')}
+            if updates:
+                if write:
+                    branches.filter(pk=branch.pk).update(**updates)
+                branch_count += 1
+            evidence.setdefault(chain, []).append(branch)
+        for group, (chain, rows) in enumerate((
+            ('青空マート（架空）', ('トマト', '木綿豆腐', '食パン', *(row[0] for row in DEMO_PRODUCTS))),
+            ('みどり食品館（架空）', tuple(row[0] for row in SECOND_CHAIN_PRODUCTS)),
+        ), start=1):
+            branches = evidence.get(chain, [])
+            if not branches:
+                continue
+            for index, name in enumerate(rows):
+                core = group == 1 and index < 3
+                pos = index + 1 if core or group == 2 else index - 2
+                jan = (('4901234567894', '4901234567900', '4901234567917')[index] if core else self.demo_jan(group, pos))
+                p = self.canonical_product(chain_id=branches[0].chain_id, name=name, expected_jan=jan,
+                                           branches=branches, position=pos, core=core)
+                if p is None:
+                    continue
+                origin, description = DEMO_LABELS[name]
+                updates = {}
+                if not p.origin:
+                    updates['origin'] = origin + marked
+                if not p.description:
+                    updates['description'] = description + marked
+                if not p.spec and p.stock_unit and p.net_weight_grams:
+                    grams = format(p.net_weight_grams.normalize(), 'f')
+                    updates['spec'] = f'1{p.stock_unit}あたり {grams} g'
+                if updates:
+                    if write:
+                        # Recheck each field so concurrent human edits are preserved.
+                        for field, value in updates.items():
+                            ProductMaster.objects.filter(pk=p.pk, **{field: getattr(p, field)}).update(**{field: value})
+                    product_count += 1
+        self.stdout.write(f'Demo labels {"completed" if write else "planned"}: products={product_count}, branches={branch_count}')
 
     def seed_extended_catalogue(self, *, chain, shibuya, shinjuku, today):
         """Add discoverable demo data without touching historical lots or purchases."""
@@ -332,37 +500,23 @@ class Command(BaseCommand):
             (chain, (shibuya, shinjuku), DEMO_PRODUCTS, DEMO_RECIPES),
             (second_chain, (yokohama,), SECOND_CHAIN_PRODUCTS, SECOND_CHAIN_RECIPES),
         )
-        for product_chain, branches, product_rows, recipe_rows in groups:
+        for group, (product_chain, branches, product_rows, recipe_rows) in enumerate(groups, start=1):
             products = {}
             for index, (name, category, unit, weight, price) in enumerate(product_rows, start=1):
+                product = self.canonical_product(chain_id=product_chain.pk, name=name,
+                                                 expected_jan=self.demo_jan(group, index),
+                                                 branches=branches, position=index, core=False)
+                if product is None and ProductMaster.objects.filter(chain=product_chain, name=name).exists():
+                    raise CommandError('Unverified same-name demo product; review before initialization.')
                 product, _ = ProductMaster.objects.get_or_create(
-                    chain=product_chain, name=name,
-                    defaults={'category': category, 'stock_unit': unit,
+                    pk=product.pk if product else None, chain=product_chain, name=name,
+                    defaults={'category': category, 'stock_unit': unit, 'jan': self.demo_jan(group, index),
                               'net_weight_grams': Decimal(weight),
                               'storage': (ProductMaster.Storage.CHILLED
                                           if category in {'精肉', '鮮魚', '乳製品', '豆腐', '卵'}
                                           else ProductMaster.Storage.AMBIENT)},
                 )
                 products[name] = product
-                for branch in branches:
-                    # Never revive or alter an expired or depleted historical lot.
-                    if not StoreLot.objects.filter(
-                        branch=branch, product=product, active=True,
-                        quantity__gt=0, expiry_date__gte=today,
-                    ).exists():
-                        self.create_replenishment_lot(
-                            branch=branch, code=f'DEMO33-{index:02d}-{today:%Y%m%d}',
-                            defaults={'product': product, 'quantity': 12,
-                                      'regular_price': Decimal(price),
-                                      'sale_price': Decimal(max(1, price - max(10, price // 5))),
-                                      'expiry_date': today + timedelta(days=3 + index % 4),
-                                      'date_kind': (StoreLot.DateKind.USE_BY
-                                                    if category in {'精肉', '鮮魚', '豆腐'}
-                                                    else StoreLot.DateKind.BEST_BEFORE),
-                                      'waste_reduction_eligible': True,
-                                      'shelf_location': f'{category}売場',
-                                      'featured_rank': index if index <= 5 else None},
-                        )
             created_recipes = []
             for title, ingredient_names in recipe_rows:
                 steps = RECIPE_STEPS[title]
@@ -411,3 +565,82 @@ class Command(BaseCommand):
                             defaults={'required_quantity': 1, 'required': True,
                                       'position': position},
                         )
+
+    def canonical_product(self, *, chain_id, name, expected_jan, branches, position, core):
+        candidates = list(ProductMaster.objects.filter(chain_id=chain_id, name=name))
+        proven = []
+        for candidate in candidates:
+            if candidate.jan == expected_jan:
+                proven.append(candidate)
+                continue
+            for branch in branches:
+                lots = StoreLot.objects.filter(branch=branch, product=candidate)
+                legacy = (lots.filter(lot_code=f'DEMO-{branch.pk}-{position}') if core else
+                          lots.filter(lot_code__startswith=f'DEMO33-{position:02d}-'))
+                if legacy.exists():
+                    proven.append(candidate)
+                    break
+        if len(proven) != 1:
+            return None
+        return proven[0]
+
+    @transaction.atomic
+    def refresh_demo_lots(self, *, write):
+        today = timezone.localdate(timezone=ZoneInfo('Asia/Tokyo'))
+        core = (('トマト', '野菜', '個', 200, 250), ('木綿豆腐', '豆腐', '丁', 300, 250),
+                ('食パン', 'パン', '袋', 400, 250))
+        groups = (
+            ('青空マート（架空）', 'DEMO-SHIBUYA', (*core, *DEMO_PRODUCTS)),
+            ('青空マート（架空）', 'DEMO-SHINJUKU', (*core, *DEMO_PRODUCTS)),
+            ('みどり食品館（架空）', 'DEMO-YOKOHAMA', SECOND_CHAIN_PRODUCTS),
+        )
+        total = 0
+        incomplete = False
+        for chain_name, branch_code, rows in groups:
+            branches = Branch.objects.filter(chain__name=chain_name, store_code=branch_code)
+            branch = (branches.select_for_update() if write else branches).first()
+            if not branch:
+                incomplete = True
+                self.stdout.write(f'{branch_code}: missing branch')
+                continue
+            catalogue = {}
+            first_chain = branch_code != 'DEMO-YOKOHAMA'
+            siblings = list(Branch.objects.filter(
+                chain_id=branch.chain_id, store_code__in=(
+                    ('DEMO-SHIBUYA', 'DEMO-SHINJUKU') if first_chain else ('DEMO-YOKOHAMA',))))
+
+            current = set(visible_lots_for_branch(branch.pk).values_list('product_id', flat=True))
+            missing = 0
+            for index, (name, category, _, _, price) in enumerate(rows):
+                base = first_chain and index < len(core)
+                position = index + 1 if base or not first_chain else index - len(core) + 1
+                jan = (('4901234567894', '4901234567900', '4901234567917')[index] if base else
+                       self.demo_jan(1 if first_chain else 2, position))
+                product = self.canonical_product(chain_id=branch.chain_id, name=name, expected_jan=jan,
+                                                 branches=siblings, position=position, core=base)
+                if product:
+                    catalogue[name] = product
+                if product is None or not product.active:
+                    incomplete = True
+                    continue
+                if product.pk in current:
+                    continue
+                missing += 1
+                if write:
+                    self.create_replenishment_lot(
+                        branch=branch, code=f'DEMO-R-{product.pk}-{today:%Y%m%d}',
+                        defaults={'product': product, 'quantity': 8 + index if base else 12,
+                                  'regular_price': price, 'sale_price': 180 if base else price - max(10, price // 5),
+                                  'expiry_date': today + timedelta(days=(0, 1, 3, 5, 7)[index % 5]),
+                                  'date_kind': StoreLot.DateKind.USE_BY if category in {'精肉', '鮮魚', '豆腐'} else StoreLot.DateKind.BEST_BEFORE,
+                                  'waste_reduction_eligible': True, 'shelf_location': f'{category}売場',
+                                  'featured_rank': index + 1 if index < 5 else None})
+            total += missing
+            self.stdout.write(f'{branch_code}: catalogue={len(catalogue)}/{len(rows)}, '
+                              f'already available={len(current.intersection(p.pk for p in catalogue.values() if p.active))}, '
+                              f'{"added" if write else "to replenish"}={missing}')
+        if incomplete:
+            self.stdout.write('Check missing or inactive demo catalogue entries; use seed_phase2 for initial setup.')
+        if total and not write:
+            self.stdout.write('Replenish demo inventory: .\\.venv\\Scripts\\python.exe manage.py seed_phase2 --replenish-only')
+        return total

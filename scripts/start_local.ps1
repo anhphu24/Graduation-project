@@ -12,6 +12,8 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw 'Integration database preflight failed. Check connectivity and review the migration plan before starting Django.'
     }
+    & $python manage.py seed_phase2 --status
+    if ($LASTEXITCODE -ne 0) { throw 'Demo inventory status check failed.' }
     & $python manage.py runserver 127.0.0.1:8000
     exit $LASTEXITCODE
 } finally {

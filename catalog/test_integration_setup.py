@@ -120,6 +120,81 @@ class IntegrationAccountTests(TestCase):
         SeedCommand().seed()
         self.assertEqual(CouponRedemption.objects.count(), 0)
 
+    def test_missing_demo_jan_requires_historical_seed_provenance(self):
+        command = SeedCommand()
+        command.seed()
+        product = ProductMaster.objects.get(name='にんじん')
+        jan = product.jan
+        self.assertEqual(sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(jan)) % 10, 0)
+        ProductMaster.objects.filter(pk=product.pk).update(jan=None)
+        command.complete_catalogue()
+        product.refresh_from_db()
+        self.assertIsNone(product.jan)
+        lot = StoreLot.objects.filter(product=product).first()
+        StoreLot.objects.filter(pk=lot.pk).update(lot_code='DEMO33-01-20261201')
+        command.complete_catalogue(write=False)
+        product.refresh_from_db()
+        self.assertIsNone(product.jan)
+        command.complete_catalogue()
+        command.complete_catalogue()
+        product.refresh_from_db()
+        self.assertEqual(product.jan, jan)
+
+    def test_seed_bread_checksum_fix_preserves_existing_identifiers_on_collision(self):
+        cmd = SeedCommand()
+        cmd.seed()
+        bread = ProductMaster.objects.get(name='食パン')
+        self.assertEqual(bread.jan, '4901234567917')
+        ProductMaster.objects.filter(pk=bread.pk).update(jan='4901234567919')
+        other = ProductMaster.objects.create(chain=bread.chain, name='Manual bread',
+                                             stock_unit='個', jan='4901234567917')
+        cmd.complete_catalogue()
+        bread.refresh_from_db()
+        self.assertEqual(bread.jan, '4901234567919')
+        other.refresh_from_db()
+        self.assertEqual(other.jan, '4901234567917')
+        other.delete()
+        cmd.complete_catalogue(write=False)
+        bread.refresh_from_db()
+        self.assertEqual(bread.jan, '4901234567919')
+        cmd.complete_catalogue()
+        bread.refresh_from_db()
+        self.assertEqual(bread.jan, '4901234567917')
+
+    def test_demo_labels_are_filled_only_on_verified_fictional_records(self):
+        cmd = SeedCommand()
+        cmd.seed()
+        self.assertEqual(ProductMaster.objects.filter(origin__contains='デモ用架空データ',
+                                                     description__contains='デモ用架空データ').count(), 40)
+        branch = Branch.objects.get(store_code='DEMO-SHIBUYA')
+        self.assertEqual(branch.open_time.hour, 9)
+        self.assertEqual(branch.close_time.hour, 22)
+        self.assertEqual(branch.phone, '03-XXXX-0001')
+        branch.phone = None
+        branch.address = ''
+        branch.save(update_fields=['phone', 'address'])
+        bread = ProductMaster.objects.get(name='食パン')
+        self.assertEqual(bread.spec, '1袋あたり 400 g')
+        self.assertIn('製造地', bread.origin)
+        ProductMaster.objects.filter(pk=bread.pk).update(origin=None, description='担当者入力')
+        manual = ProductMaster.objects.create(chain=bread.chain, name='食パン', stock_unit='袋')
+        cmd.complete_catalogue(write=False)
+        bread.refresh_from_db()
+        branch.refresh_from_db()
+        self.assertIsNone(bread.origin)
+        self.assertIsNone(branch.phone)
+        self.assertEqual(branch.address, '')
+        cmd.complete_catalogue()
+        bread.refresh_from_db()
+        branch.refresh_from_db()
+        manual.refresh_from_db()
+        self.assertIn('製造地', bread.origin)
+        self.assertEqual(bread.description, '担当者入力')
+        self.assertEqual(branch.phone, '03-XXXX-0001')
+        self.assertEqual(branch.address, '東京都渋谷区・架空住所')
+        self.assertIsNone(manual.origin)
+        self.assertEqual(manual.description, '')
+
     def test_seed_restores_demo_recipe_stock_without_changing_expired_lots(self):
         SeedCommand().seed()
         tomato = ProductMaster.objects.get(name='トマト')
@@ -143,17 +218,23 @@ class IntegrationAccountTests(TestCase):
 
     def test_seed_replenishes_all_demo_branches_without_rewriting_history(self):
         SeedCommand().seed()
+        self.assertTrue(StoreLot.objects.filter(lot_code='DEMO-EXAMPLE-EXPIRED', expiry_date__lt=timezone.localdate()).exists())
+        self.assertTrue(StoreLot.objects.filter(lot_code='DEMO-EXAMPLE-EMPTY', quantity=0).exists())
         original_ids = set(StoreLot.objects.values_list('pk', flat=True))
         original_count = len(original_ids)
         redemption_count = CouponRedemption.objects.count()
         expired = timezone.localdate() - timedelta(days=1)
         StoreLot.objects.filter(pk__in=original_ids).update(expiry_date=expired)
 
-        SeedCommand().seed()
+        manual = ProductMaster.objects.create(name='にんじん', chain=Branch.objects.get(store_code='DEMO-SHIBUYA').chain, stock_unit='個')
+        self.assertEqual(SeedCommand().refresh_demo_lots(write=False), 72)
+        self.assertEqual(StoreLot.objects.count(), original_count)
+        self.assertEqual(SeedCommand().refresh_demo_lots(write=True), 72)
+        self.assertFalse(StoreLot.objects.filter(product=manual).exists())
         self.assertEqual(StoreLot.objects.filter(pk__in=original_ids,
                                                  expiry_date=expired).count(), original_count)
         self.assertEqual(CouponRedemption.objects.count(), redemption_count)
-        for code, expected in (('DEMO-SHIBUYA', 31), ('DEMO-SHINJUKU', 31),
+        for code, expected in (('DEMO-SHIBUYA', 32), ('DEMO-SHINJUKU', 32),
                                ('DEMO-YOKOHAMA', 8)):
             branch = Branch.objects.get(store_code=code)
             current = StoreLot.objects.filter(
@@ -161,9 +242,9 @@ class IntegrationAccountTests(TestCase):
                 expiry_date__gte=timezone.localdate(),
             )
             self.assertEqual(current.count(), expected)
-        self.assertEqual(StoreLot.objects.count(), original_count + 70)
+        self.assertEqual(StoreLot.objects.count(), original_count + 72)
         SeedCommand().seed()
-        self.assertEqual(StoreLot.objects.count(), original_count + 70)
+        self.assertEqual(StoreLot.objects.count(), original_count + 72)
         self.assertEqual(CouponRedemption.objects.count(), redemption_count)
 
     def test_provision_creates_four_roles_once_without_changing_passwords(self):
