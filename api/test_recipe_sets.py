@@ -79,6 +79,21 @@ class RecipeSetApiTests(TestCase):
         self.assertEqual(self.create_request().status_code, 400)
         self.assertFalse(RecipeSet.objects.exists())
 
+    def test_customer_cannot_read_the_internal_shelf_snapshot(self):
+        self.lot.shelf_location = 'Internal aisle A'
+        self.lot.save(update_fields=['shelf_location'])
+        created = self.create_request()
+        self.assertEqual(created.status_code, 201)
+        item = RecipeSetItem.objects.get(recipe_set_id=created.data['id'])
+        self.assertEqual(item.shelf_location_snapshot, self.lot.shelf_location)
+        self.assertIsNone(created.data['items'][0]['shelf_location_snapshot'])
+
+        request = self.factory.get(f'/api/v1/me/recipe-sets/{item.recipe_set_id}')
+        force_authenticate(request, user=self.customer)
+        response = RecipeSetDetailView.as_view()(request, id=item.recipe_set_id)
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.data['items'][0]['shelf_location_snapshot'])
+
     def test_detail_is_owned_and_does_not_expose_other_customers_set(self):
         recipe_set_id = self.create_request().data['id']
         request = self.factory.get(f'/api/v1/me/recipe-sets/{recipe_set_id}')

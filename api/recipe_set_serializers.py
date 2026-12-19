@@ -32,6 +32,11 @@ class RecipeSetCreateSerializer(serializers.Serializer):
 
 class RecipeSetItemOutputSerializer(serializers.ModelSerializer):
     lot_id = serializers.IntegerField(read_only=True)
+    shelf_location_snapshot = serializers.SerializerMethodField()
+
+    def get_shelf_location_snapshot(self, item) -> str | None:
+        # Keep the response key for existing clients; shelf positions are staff-only.
+        return None
 
     class Meta:
         model = RecipeSetItem
